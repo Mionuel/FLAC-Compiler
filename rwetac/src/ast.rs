@@ -136,7 +136,7 @@ pub enum StatementKind {
     Compound(Block),
 
     /// An `if` statement with an optional `else` branch.
-    If {    
+    If {
         guard: Expression,
         then_br: Box<Statement>,
         else_br: Option<Box<Statement>>,
@@ -147,6 +147,17 @@ pub enum StatementKind {
         guard: Expression,
         body: Box<Statement>,
     },
+
+    /// A C-style `for` loop.
+    // for (i : int = 0; i < 10; i++)
+    // i : int = 0; <-
+    // while ( i < 10) {
+    // i++; <-
+    // }
+    // For {
+    //     guard: Expression,
+    //     body: Box<Statement>
+    // },
 
     /// A procedure call (function call used as a statement, result discarded).
     Procedure { name: String, args: Vec<Expression> },

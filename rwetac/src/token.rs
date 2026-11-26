@@ -123,6 +123,8 @@ pub enum Token {
     Else,
     #[token("while")]
     While,
+    #[token("for")]
+    For,
     #[token("int")]
     TInt,
     #[token("bool")]

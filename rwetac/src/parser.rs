@@ -415,6 +415,7 @@ impl<'a> Parser<'a> {
         match self.peek() {
             Token::If => self.parse_if(),
             Token::While => self.parse_while(),
+            Token::For => self.parse_for(),
             Token::Return => self.parse_return(),
             Token::Var(_) | Token::Int(_) => {
                 // could be assignment or declaration or prcedure call.
@@ -598,6 +599,58 @@ impl<'a> Parser<'a> {
         let kind = StatementKind::While { guard, body };
         Ok(Statement {
             kind,
+            span: span_key,
+        })
+    }
+
+    fn consume_semic(&mut self) {
+        if *self.peek() == Token::Semicolon {
+            self.consume();
+        }
+    }
+
+    fn parse_for(&mut self) -> PResult<Statement> {
+        let span_key = self.expect(Token::For)?;
+
+        // consume the (
+        self.expect(Token::LParen)?;
+        // parse_statement expects a semicolon inside
+        let init = self.parse_statement()?;
+
+        // self.consume_semic();
+
+        // 0 is the precedence, check parse_expression
+        let cond = self.parse_expression(0)?;
+
+        // consumes the semicolon after the conditional expression
+        self.consume_semic();
+
+        // parse_statement expects a semicolon inside
+        let inc = self.parse_statement()?;
+
+        // self.consume_semic();
+        self.expect(Token::RParen)?;
+
+        let for_body = self.parse_statement()?;
+
+        let while_body = Statement {
+            kind: StatementKind::Compound(Block {
+                stmts: vec![for_body, inc]
+            }),
+            span: span_key.clone()
+        };
+
+        let while_stmt = Statement{
+            kind: StatementKind::While {
+                guard: cond, body: Box::new(while_body)
+            },
+            span: span_key.clone()
+        };
+
+        Ok(Statement {
+            kind: StatementKind::Compound(Block{
+                stmts: vec![init, while_stmt]
+            }),
             span: span_key,
         })
     }

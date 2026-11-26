@@ -99,6 +99,8 @@ impl<'input> Iterator for Lexer<'input> {
                         }
                     }
                     self.last_tok = token.clone();
+                    // prints all the tokens for debug
+                    eprintln!("{:?}", token);
                     return Some(Ok((token, span)));
                 }
                 _ => {
