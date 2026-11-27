@@ -612,24 +612,31 @@ impl<'a> Parser<'a> {
     fn parse_for(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::For)?;
 
-        // consume the (
-        self.expect(Token::LParen)?;
+        // forces to commit either to () or ...
+        let has_paren = *self.peek() == Token::LParen;
+
+        // optionally consume the (
+        // this way both syntaxes work (with () and without)
+        if has_paren {
+            self.consume();
+        }
+
         // parse_statement expects a semicolon inside
         let init = self.parse_statement()?;
-
-        // self.consume_semic();
 
         // 0 is the precedence, check parse_expression
         let cond = self.parse_expression(0)?;
 
-        // consumes the semicolon after the conditional expression
+        // consumes the semicolon after the conditional expression, since parse_expression does not consume it
         self.consume_semic();
 
-        // parse_statement expects a semicolon inside
+        // NOTE: parse_statement expects a ; if the statement is not followed by a new line
         let inc = self.parse_statement()?;
 
-        // self.consume_semic();
-        self.expect(Token::RParen)?;
+        // optionally consume the )
+        if has_paren {
+            self.consume();
+        }
 
         let for_body = self.parse_statement()?;
 
