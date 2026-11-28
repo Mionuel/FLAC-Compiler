@@ -1,0 +1,10 @@
+main() : int {
+    i : int = 0
+    x : bool = true
+    while(x){
+        x=false
+        i = i + 1
+    }
+
+    return i
+}

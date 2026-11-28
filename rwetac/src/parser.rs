@@ -11,16 +11,19 @@
 //! at the top level (e.g. `foo(` vs `foo:`).
 
 use core::panic;
-use std::fmt;
+use std::{fmt, vec};
 
+use crate::ast::BinOp::Or;
+use crate::ast::LVal::E;
 use crate::lexer::Lexer;
-use crate::types::Type;
+use crate::token::Token::While;
+use crate::types::Type::{self, Bool};
 use crate::util::Merge;
 use crate::{ast::*, token::Token};
 use logos::Span;
 use peekmore::PeekMore;
 use peekmore::PeekMoreIterator;
-use tracing::{debug, info, instrument, warn};
+use tracing::{debug, info, instrument, span, warn};
 
 /// An error produced during parsing.
 #[derive(Debug)]
@@ -416,6 +419,7 @@ impl<'a> Parser<'a> {
             Token::If => self.parse_if(),
             Token::While => self.parse_while(),
             Token::For => self.parse_for(),
+            Token::DoWhile => self.parse_dowhile(),
             Token::Return => self.parse_return(),
             Token::Var(_) | Token::Int(_) => {
                 // could be assignment or declaration or prcedure call.
@@ -635,24 +639,104 @@ impl<'a> Parser<'a> {
 
         let while_body = Statement {
             kind: StatementKind::Compound(Block {
-                stmts: vec![for_body, inc]
+                stmts: vec![for_body, inc],
             }),
-            span: span_key.clone()
+            span: span_key.clone(),
         };
 
-        let while_stmt = Statement{
+        let while_stmt = Statement {
             kind: StatementKind::While {
-                guard: cond, body: Box::new(while_body)
+                guard: cond,
+                body: Box::new(while_body),
             },
-            span: span_key.clone()
+            span: span_key.clone(),
         };
 
         Ok(Statement {
-            kind: StatementKind::Compound(Block{
-                stmts: vec![init, while_stmt]
+            kind: StatementKind::Compound(Block {
+                stmts: vec![init, while_stmt],
             }),
             span: span_key,
         })
+    }
+
+    fn parse_dowhile(&mut self) -> PResult<Statement> {
+        let span_key = self.expect(Token::DoWhile)?;
+
+        let body = (self.parse_statement()?);
+
+        self.expect(Token::While)?;
+
+        let guard = self.parse_expression(0)?;
+        // Consume optional semicolon that lexer inserted after single-line condition
+        if *self.peek() == Token::Semicolon {
+            self.consume();
+        }
+
+        let name = String::from("Controller");
+
+
+        let xfalse = Statement {
+            kind: StatementKind::Assign {
+                lhs: vec![LVal::E(Expression {
+                    kind: ExpressionKind::Var(name.clone()),
+                    span: span_key.clone(),
+                })],
+                rhs: vec![Expression {
+                    kind: ExpressionKind::Bool(false),
+                    span: span_key.clone(),
+                }],
+            },
+            span: span_key.clone(),
+        };
+
+        let while_int = Statement {
+            kind: StatementKind::Compound(Block {
+                stmts: vec![xfalse, body],
+            }),
+            span: span_key.clone(),
+        };
+
+        let expr_int = Expression {
+            kind: ExpressionKind::Binary(
+                Or,
+                Box::new(guard),
+                Box::new(Expression {
+                    kind: ExpressionKind::Var(name.clone()),
+                    span: span_key.clone(),
+                }),
+            ),
+            span: span_key.clone(),
+        };
+
+        let whil = Statement {
+            kind: StatementKind::While {
+                guard: expr_int,
+                body: Box::new(while_int),
+            },
+            span: span_key.clone(),
+        };
+
+        let xtrue = Statement {
+            kind: StatementKind::LocalDecl(VarDeclaration {
+                name: name.clone(),
+                init: Some(Expression {
+                    kind: ExpressionKind::Bool(true),
+                    span: span_key.clone(),
+                }),
+                var_type: Bool,
+                dims: Vec::new(),
+                span: span_key.clone(),
+            }),
+            span: span_key.clone(),
+        };
+
+        let final_w = Statement {
+            kind: StatementKind::Compound(Block { stmts: vec![xtrue, whil] }),
+            span: span_key,
+        };
+
+        Ok(final_w)
     }
 
     fn parse_if(&mut self) -> PResult<Statement> {

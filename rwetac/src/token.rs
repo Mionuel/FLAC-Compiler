@@ -125,6 +125,8 @@ pub enum Token {
     While,
     #[token("for")]
     For,
+    #[token("do")]
+    DoWhile,
     #[token("int")]
     TInt,
     #[token("bool")]
