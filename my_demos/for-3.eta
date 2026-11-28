@@ -1,0 +1,11 @@
+main() : int {
+    a : int = 0
+
+    for (i : int = 0; i < 5; i = i + 1;){
+        for j : int = 4; j > 0; j = j - 1;{
+            a = a + j
+        }
+    }
+
+    return a
+}
