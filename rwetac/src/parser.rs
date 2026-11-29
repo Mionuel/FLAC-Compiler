@@ -710,7 +710,7 @@ impl<'a> Parser<'a> {
             span: span_key.clone(),
         };
 
-        // Createting a Or expression so that the first is always true
+        // Creating an Or expression so that the first check is always true
         let expr_int = Expression {
             kind: ExpressionKind::Binary(
                 Or,
