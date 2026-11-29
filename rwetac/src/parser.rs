@@ -670,19 +670,24 @@ impl<'a> Parser<'a> {
     fn parse_dowhile(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::DoWhile)?;
 
+        //take the body of the doWhile
         let body = (self.parse_statement()?);
 
+        //Consume the while token
         self.expect(Token::While)?;
 
+        //Consume the expression of the guard
         let guard = self.parse_expression(0)?;
+
         // Consume optional semicolon that lexer inserted after single-line condition
         if *self.peek() == Token::Semicolon {
             self.consume();
         }
 
+        // Name of the variable controller
         let name = String::from("Controller");
 
-
+        //Assign of the false value to the controller
         let xfalse = Statement {
             kind: StatementKind::Assign {
                 lhs: vec![LVal::E(Expression {
@@ -697,6 +702,7 @@ impl<'a> Parser<'a> {
             span: span_key.clone(),
         };
 
+        // Statement of the body and the false assign
         let while_int = Statement {
             kind: StatementKind::Compound(Block {
                 stmts: vec![xfalse, body],
@@ -704,6 +710,7 @@ impl<'a> Parser<'a> {
             span: span_key.clone(),
         };
 
+        // Createting a Or expression so that the first is always true
         let expr_int = Expression {
             kind: ExpressionKind::Binary(
                 Or,
@@ -716,6 +723,7 @@ impl<'a> Parser<'a> {
             span: span_key.clone(),
         };
 
+        // Creation the while using the modified guard
         let whil = Statement {
             kind: StatementKind::While {
                 guard: expr_int,
@@ -724,6 +732,7 @@ impl<'a> Parser<'a> {
             span: span_key.clone(),
         };
 
+        // Declaration and initialization the variable as 
         let xtrue = Statement {
             kind: StatementKind::LocalDecl(VarDeclaration {
                 name: name.clone(),
@@ -738,6 +747,7 @@ impl<'a> Parser<'a> {
             span: span_key.clone(),
         };
 
+        //Final statement with the controller declaration
         let final_w = Statement {
             kind: StatementKind::Compound(Block { stmts: vec![xtrue, whil] }),
             span: span_key,

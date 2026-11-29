@@ -1,0 +1,9 @@
+main() : int {
+    i : int = 1
+    do{
+        
+    }
+    while(i != 1)
+
+    return i
+}
