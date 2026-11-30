@@ -834,6 +834,12 @@ impl Typechecker {
                     });
                 }
             }
+            ExpressionKind::Error => {
+                // TODO: changes this
+                return Err(TypeError::Generic {
+                msg: "Expression in Dot has to be Record Type!".to_string(),
+                span: expr.span.clone(),
+            });}
         };
         Ok(e)
     }

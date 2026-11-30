@@ -1,0 +1,7 @@
+main() : int {
+    if (5 - 90) {
+        return 4;
+    }
+
+    return 5 + true;
+}
