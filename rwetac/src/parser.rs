@@ -21,6 +21,7 @@ use logos::Span;
 use peekmore::PeekMore;
 use peekmore::PeekMoreIterator;
 use tracing::{debug, info, instrument, warn};
+use crate::diagnostics::{Diagnostic, Label, Severity};
 
 /// An error produced during parsing.
 #[derive(Debug)]
@@ -42,6 +43,19 @@ impl ParserError {
         }
     }
 }
+
+// allows you to just do diagnostics.push(ParserError)
+impl From<ParserError> for Diagnostic {
+    fn from(error: ParserError) -> Diagnostic {
+        Diagnostic {
+            severity: Severity::Error,
+            primary_span: Label::new(error.span(), error.to_string()),
+            secondary_span: Vec::new(),
+            suggestion: None,
+        }
+    }
+}
+
 impl fmt::Display for ParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
