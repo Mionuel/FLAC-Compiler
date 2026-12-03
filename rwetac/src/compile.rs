@@ -25,6 +25,7 @@ use crate::typecheck::Typechecker;
 use crate::wtac;
 use crate::wtac::wtac_gen::WtacGen;
 use anyhow::Context;
+use crate::diagnostics::Diagnostics;
 
 /// Compiles a single `.eta` source file.
 ///
@@ -84,12 +85,13 @@ pub fn compile(
     //     }
     // }
     let source_map = SourceMap::new(input.clone());
+    let diagnostics = Diagnostics::new();
     let (mut ast, diagnostics) = {
         let _parse_span = span!(Level::INFO, "Parsing").entered();
-        let mut parser = parser::Parser::new(lexer);
+        let mut parser = parser::Parser::new(lexer, diagnostics);
         parser.parse()
     };
-    
+
     if stage == Stage::Parse {
         println!("{:?}", ast);
         return Ok(());
@@ -112,7 +114,7 @@ pub fn compile(
     // Typecheck
     let _tcheck_span = span!(Level::INFO, "Typecheck").entered();
 
-    let mut typechecker = Typechecker::new();
+    let mut typechecker = Typechecker::new(diagnostics);
     typechecker.typecheck(&ast).map_err(|e| {
         let msg = match e {
             crate::typecheck::TypeError::MismatchedTypes { msg, span, .. }

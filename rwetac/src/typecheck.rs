@@ -21,6 +21,7 @@ use crate::{
     symbols::{Attr, Entry, MemberEntry, RecordEntry, SymbolTable},
     types::{self, Type},
 };
+use crate::diagnostics::Diagnostics;
 
 //     my_func(b: bool): int {
 //   if (b) {
@@ -91,19 +92,22 @@ type TypeResult = Result<(), TypeError>;
 /// pre-registered.
 pub struct Typechecker {
     pub symtab: SymbolTable,
+    // making the struct own it makes it much simpler
+    pub diagnostics: Diagnostics
 }
 
-impl Default for Typechecker {
+impl Default for Typechecker{
     fn default() -> Self {
-        Self::new()
+        let mut diagnostics = Diagnostics::new();
+        Self::new(diagnostics)
     }
 }
 
-impl Typechecker {
+impl<'a> Typechecker {
     /// Creates a new typechecker with a fresh symbol table.
     ///
     /// Pre-registers the built-in `length` function.
-    pub fn new() -> Self {
+    pub fn new(diagnostics: Diagnostics) -> Self {
         let mut symtab = SymbolTable::new();
         let length_f_type = Type::FunType {
             param_types: vec![Type::Array {
@@ -112,8 +116,10 @@ impl Typechecker {
             ret_type: vec![Type::Int],
         };
         symtab.add_fun("length".to_string(), length_f_type, true);
-        Typechecker { symtab }
+        Typechecker { symtab, diagnostics }
     }
+
+    // TODO: wire up diagnostics here
 
     /// Entry point: typechecks an entire program.
     ///

@@ -13,10 +13,12 @@ pub struct Label {
     pub message: String
 }
 
+// a single diagnostic
 #[derive(Clone)]
 pub struct Diagnostic {
     pub severity: Severity,
     pub primary_span: Label,
+    // a vector since some operations may produce more than 1 error (e.g. bop)
     pub secondary_span: Vec<Label>,
     pub suggestion: Option<String>
 }

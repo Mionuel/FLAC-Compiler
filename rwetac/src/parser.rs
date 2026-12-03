@@ -104,17 +104,19 @@ fn asi_hint(found: &Token) -> &'static str {
 pub struct Parser<'a> {
     lexer: PeekMoreIterator<Lexer<'a>>,
     input_length: usize,
+    // making the struct own it makes it much simpler
+    // it will be returned in compile.rs anyway, so it can be passed to later stages
     pub diagnostics: Diagnostics,
 }
 
 impl<'a> Parser<'a> {
     /// Creates a new parser from a [`Lexer`].
-    pub fn new(lexer: Lexer<'a>) -> Self {
+    pub fn new(lexer: Lexer<'a>, diagnostics: Diagnostics) -> Self {
         let len = lexer.input_length;
         Parser {
             lexer: lexer.peekmore(),
             input_length: len,
-            diagnostics: Diagnostics::new()
+            diagnostics: diagnostics
         }
     }
 
