@@ -1,16 +1,19 @@
 use logos::Span;
 
+#[derive(Clone)]
 pub enum Severity {
     Error,
     Warning
 }
 
+#[derive(Clone)]
 // a span with a message
 pub struct Label {
     pub span: Span,
     pub message: String
 }
 
+#[derive(Clone)]
 pub struct Diagnostic {
     pub severity: Severity,
     pub primary_span: Label,
@@ -19,6 +22,7 @@ pub struct Diagnostic {
 }
 
 // would be propagated through every component with an error
+#[derive(Clone)]
 pub struct Diagnostics {
     diagnostics: Vec<Diagnostic>,
 }
@@ -26,6 +30,10 @@ pub struct Diagnostics {
 impl Diagnostics {
     pub fn new() -> Self {
         Self {diagnostics: Vec::new()}
+    }
+
+    pub fn push(&mut self, diagnostic: Diagnostic) {
+        self.diagnostics.push(diagnostic);
     }
 }
 

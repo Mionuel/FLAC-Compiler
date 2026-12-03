@@ -21,7 +21,7 @@ use logos::Span;
 use peekmore::PeekMore;
 use peekmore::PeekMoreIterator;
 use tracing::{debug, info, instrument, warn};
-use crate::diagnostics::{Diagnostic, Label, Severity};
+use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
 
 /// An error produced during parsing.
 #[derive(Debug)]
@@ -104,6 +104,7 @@ fn asi_hint(found: &Token) -> &'static str {
 pub struct Parser<'a> {
     lexer: PeekMoreIterator<Lexer<'a>>,
     input_length: usize,
+    pub diagnostics: Diagnostics,
 }
 
 impl<'a> Parser<'a> {
@@ -113,6 +114,7 @@ impl<'a> Parser<'a> {
         Parser {
             lexer: lexer.peekmore(),
             input_length: len,
+            diagnostics: Diagnostics::new()
         }
     }
 
@@ -207,20 +209,45 @@ impl<'a> Parser<'a> {
     /// Entry point: parses the full token stream into a [`Program`].
     // #[instrument(name="Parsing",
     // skip(self))]
-    pub fn parse(&mut self) -> PResult<Program> {
-        self.parse_program()
+    pub fn parse(&mut self) -> (Program, Diagnostics) {
+        (self.parse_program(), self.diagnostics.clone())
     }
 
-    pub fn parse_program(&mut self) -> PResult<Program> {
+    pub fn parse_program(&mut self) -> Program {
         let mut decls = Vec::new();
         while !self.is_eof() {
-            let decl = self.parse_declaration()?;
-            decls.push(decl);
-            // Semcolons automatically added by Lexer
-            self.expect(Token::Semicolon)?;
+            match self.parse_declaration() {
+                Ok(decl) => {
+                    decls.push(decl);
+                    if let Err(e) = self.expect(Token::Semicolon) {
+                        self.diagnostics.push(e.into());
+                        self.recov_declaration();
+                    }
+                }
+                Err(e) => {
+                    self.diagnostics.push(e.into());
+                    self.recov_declaration();
+                }
+            }
         }
 
-        Ok(Program { decls })
+        Program { decls }
+    }
+
+    // tries to recover the parser by reaching the next declaration
+    fn recov_declaration(&mut self) {
+        while !self.is_eof() {
+            match self.peek() {
+                Token::Semicolon => {
+                    self.consume();
+                    return;
+                }
+                Token::Record => return,
+                _ => {
+                    self.consume();
+                }
+            }
+        }
     }
 
     fn parse_declaration(&mut self) -> PResult<Declaration> {
