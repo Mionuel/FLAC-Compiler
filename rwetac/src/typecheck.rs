@@ -21,7 +21,8 @@ use crate::{
     symbols::{Attr, Entry, MemberEntry, RecordEntry, SymbolTable},
     types::{self, Type},
 };
-use crate::diagnostics::Diagnostics;
+use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
+use crate::parser::ParserError;
 
 //     my_func(b: bool): int {
 //   if (b) {
@@ -70,6 +71,30 @@ pub enum TypeError {
     Generic { msg: String, span: logos::Span },
 }
 
+impl From<TypeError> for Diagnostic {
+    fn from(error: TypeError) -> Diagnostic {
+        match error {
+            TypeError::MismatchedTypes { msg, expected, span } => {
+                Diagnostic {
+                    severity: Severity::Error,
+                    primary_span: Label::new(&span.clone(), msg),
+                    secondary_span: vec![Label::new(&span.clone(), expected.to_string())],
+                    suggestion: None,
+                }
+            },
+            TypeError::Generic { msg, span } => {
+                Diagnostic {
+                    severity: Severity::Error,
+                    primary_span: Label::new(&span.clone(), msg),
+                    secondary_span: Vec::new(),
+                    suggestion: None,
+                }
+            }
+        }
+
+    }
+}
+
 impl std::fmt::Display for TypeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -98,7 +123,7 @@ pub struct Typechecker {
 
 impl Default for Typechecker{
     fn default() -> Self {
-        let mut diagnostics = Diagnostics::new();
+        let diagnostics = Diagnostics::new();
         Self::new(diagnostics)
     }
 }
@@ -124,16 +149,20 @@ impl<'a> Typechecker {
     /// Entry point: typechecks an entire program.
     ///
     /// First registers all top-level names, then checks each declaration body.
-    pub fn typecheck(&mut self, prog: &Program) -> TypeResult {
+    pub fn typecheck(&mut self, prog: &Program) -> Diagnostics {
         for decl in &prog.decls {
-            self.add_top_level(decl)?;
+            if let Err(e) = self.add_top_level(decl) {
+                self.diagnostics.push(e.into());
+            }
         }
         debug!(sym_tab = %self.symtab, "Top-Level SymbolTable");
         for decl in &prog.decls {
-            self.typecheck_declarations(decl)?
+            if let Err(e) = self.typecheck_declarations(decl) {
+                self.diagnostics.push(e.into());
+            }
         }
         debug!(sym_tab = %self.symtab, "Final SymbolTable");
-        Ok(())
+        self.diagnostics.clone()
     }
 
     /// Registers a top-level declaration (function signature or record type)

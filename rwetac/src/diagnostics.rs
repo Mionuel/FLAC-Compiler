@@ -1,4 +1,7 @@
+use std::fmt;
+use std::fmt::{Display, Formatter};
 use logos::Span;
+use crate::source_map::SourceMap;
 
 #[derive(Clone)]
 pub enum Severity {
@@ -6,11 +9,27 @@ pub enum Severity {
     Warning
 }
 
+impl Display for Severity {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Severity::Error => write!(f, "error"),
+            Severity::Warning => write!(f, "warning"),
+        }
+    }
+}
+
 #[derive(Clone)]
 // a span with a message
 pub struct Label {
     pub span: Span,
     pub message: String
+}
+
+impl Label {
+    fn format_srcmap(&self, source_map: &SourceMap) -> String {
+        let (line, col) = source_map.get_span_location(&self.span);
+        format!("{}:{}: {}", line, col, self.message.trim())
+    }
 }
 
 // a single diagnostic
@@ -36,6 +55,28 @@ impl Diagnostics {
 
     pub fn push(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
+    }
+
+    pub fn has_errors(&self) -> bool {
+        !self.diagnostics.is_empty()
+    }
+
+    pub fn print(&self, source_map: &SourceMap) {
+        for diag in &self.diagnostics {
+            eprintln!(
+                "[{}] {}",
+                diag.severity,
+                diag.primary_span.format_srcmap(source_map)
+            );
+
+            for label in &diag.secondary_span {
+                eprintln!("  note: {}", label.format_srcmap(source_map));
+            }
+
+            if let Some(suggestion) = &diag.suggestion {
+                eprintln!("  help: {}", suggestion.trim());
+            }
+        }
     }
 }
 

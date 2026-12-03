@@ -45,6 +45,7 @@ impl ParserError {
 }
 
 // allows you to just do diagnostics.push(ParserError)
+// TODO: add more info here
 impl From<ParserError> for Diagnostic {
     fn from(error: ParserError) -> Diagnostic {
         Diagnostic {
