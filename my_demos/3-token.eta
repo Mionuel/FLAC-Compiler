@@ -1,5 +1,0 @@
-class Test {
-    number : int;
-    boolean: bool;
-}
-

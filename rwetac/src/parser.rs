@@ -677,6 +677,7 @@ impl<'a> Parser<'a> {
     /// Callers start with `0` for a full expression; recursive calls pass `prec + 1`
     /// to enforce left-to-right associativity.
     #[instrument(skip(self))]
+    // now it returns an Expression instead of an Option
     pub fn parse_expression(&mut self, min_prec: usize) -> Expression {
         debug!("Current Token : {}", self.peek());
         let mut lhs = match self.parse_unary() {
@@ -885,7 +886,24 @@ impl<'a> Parser<'a> {
 
     /// Parses a primary (atomic) expression: literals, identifiers, parenthesized
     /// expressions, array literals (`{1, 2, 3}`), and string literals.
+    #[instrument(skip(self))]
     fn parse_primary(&mut self) -> PResult<Expression> {
+        match self.peek() {
+            Token::Int(_)
+            | Token::Var(_)
+            | Token::True
+            | Token::False
+            | Token::LParen
+            | Token::LBrace
+            | Token::StringLiteral(_) => {}
+            _ => {
+                return Err(ParserError::UnexpectedToken(
+                    "Primary Expression not possible!".to_string(),
+                    self.peek().clone(),
+                    self.peek_span(),
+                ));
+            }
+        }
         let (tok, span_tok) = self.consume();
         let (kind, span) = match tok {
             Token::Int(num) => (ExpressionKind::Int(num), span_tok),

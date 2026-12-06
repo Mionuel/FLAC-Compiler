@@ -3,5 +3,5 @@ main() : int {
         return 4;
     }
 
-    return 5 + true;
+    return 5 + ;
 }

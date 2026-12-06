@@ -1,5 +1,0 @@
-main() {
-    i : int = 5
-
-    return i;
-}
