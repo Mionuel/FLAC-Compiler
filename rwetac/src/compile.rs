@@ -92,6 +92,12 @@ pub fn compile(
         parser.parse()
     };
 
+    if diagnostics.has_errors() {
+        diagnostics.print(&source_map);
+        anyhow::bail!("Compilation failed");
+    }
+
+
     if stage == Stage::Parse {
         println!("{:?}", ast);
         return Ok(());

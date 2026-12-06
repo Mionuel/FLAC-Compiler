@@ -330,7 +330,7 @@ impl<'a> Parser<'a> {
         self.expect(Token::LBrace)?;
         // Parse Body
         let body = Block {
-            stmts: self.parse_block()?,
+            stmts: self.parse_block(),
         };
         self.expect(Token::RBrace)?;
 
@@ -389,13 +389,34 @@ impl<'a> Parser<'a> {
         Ok((ty, span_ty.merge(&end_span)))
     }
 
-    fn parse_block(&mut self) -> PResult<Vec<Statement>> {
+    fn parse_block(&mut self) -> Vec<Statement> {
         let mut stmts = Vec::new();
         while *self.peek() != Token::RBrace && !self.is_eof() {
-            let stmt = self.parse_statement()?;
-            stmts.push(stmt);
+            match self.parse_statement() {
+                Ok(stmt) => stmts.push(stmt),
+                Err(e) => {
+                    self.diagnostics.push(e.into());
+                    self.recov_statement();
+                }
+            }
         }
-        Ok(stmts)
+        stmts
+    }
+
+    fn recov_statement(&mut self) {
+        while !self.is_eof() {
+            match self.peek() {
+                Token::Semicolon => {
+                    self.consume();
+                    return;
+                }
+                // Stop before tokens that start a new statement or close the block
+                Token::RBrace | Token::If | Token::While | Token::Return => return,
+                _ => {
+                    self.consume();
+                }
+            }
+        }
     }
     // len: int = 100
     // 2 n’: int = -1
@@ -513,7 +534,7 @@ impl<'a> Parser<'a> {
             // { block }
             Token::LBrace => {
                 let span_start = self.expect(Token::LBrace)?;
-                let block = self.parse_block()?;
+                let block = self.parse_block();
                 let span_end = self.expect(Token::RBrace)?;
                 // The lexer only inserts the terminating semicolon when a newline
                 // follows `}`, so in `} else {` there is none.
@@ -888,7 +909,6 @@ impl<'a> Parser<'a> {
             | Token::True
             | Token::False
             | Token::LParen
-            | Token::LBrace
             | Token::StringLiteral(_) => {}
             _ => {
                 return Err(ParserError::UnexpectedToken(
