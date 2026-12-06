@@ -499,7 +499,21 @@ impl<'a> Parser<'a> {
                                     }
                                     _ => (None, vd.span.clone()),
                                 };
-                                self.expect(Token::Semicolon)?;
+
+                                // checks if the init had errors inside it
+                                let init_errored = match &init {
+                                    Some(Expression { kind: ExpressionKind::Error, .. }) => true,
+                                    _ => false,
+                                };
+
+                                // this logic prevents from reporting both the init errors and the missing semicolon
+                                if *self.peek() == Token::Semicolon {
+                                    // consume the ; as usual
+                                    self.consume();
+                                } else if !init_errored {
+                                    // if the init had no errors and ; is really missing => expect it
+                                    self.expect(Token::Semicolon)?;
+                                }
 
                                 vd.init = init;
                                 // println!("Full Local : {:?}", vd);
@@ -899,17 +913,25 @@ impl<'a> Parser<'a> {
         Ok(elems)
     }
 
+    // TODO: find a better way to discriminate between an array literal { and a block
+    fn is_block(&mut self) -> bool {
+        matches!(self.peek_n(1), Token::If | Token::While | Token::Return)
+    }
+
     /// Parses a primary (atomic) expression: literals, identifiers, parenthesized
     /// expressions, array literals (`{1, 2, 3}`), and string literals.
     #[instrument(skip(self))]
     fn parse_primary(&mut self) -> PResult<Expression> {
-        match self.peek() {
+        let tok = self.peek().clone();
+        match tok {
             Token::Int(_)
             | Token::Var(_)
             | Token::True
             | Token::False
             | Token::LParen
             | Token::StringLiteral(_) => {}
+            // this
+            | Token::LBrace if !self.is_block() => {}
             _ => {
                 return Err(ParserError::UnexpectedToken(
                     "Primary Expression not possible!".to_string(),

@@ -1,5 +1,5 @@
 main() : int {
-    x : int = ;
+    x : int =
     return   * 3;
 }
 
