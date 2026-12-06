@@ -180,19 +180,13 @@ impl<'a> Parser<'a> {
     ///
     /// Returns [`ParserError::UnexpectedToken`] upon failure.
     fn expect(&mut self, kind: Token) -> PResult<Span> {
-        let (tok, span) = match self.lexer.next() {
-            Some(s_tok) => s_tok.unwrap(),
-            None => (
-                Token::Eof,
-                Span {
-                    start: self.input_length,
-                    end: self.input_length,
-                },
-            ),
-        };
-        if kind == tok {
-            return Ok(span);
+        // expects now checks if the next token matches before consuming it
+        // this allows a cleaner recovery in case of a missing token
+        if *self.peek() == kind {
+            return Ok(self.consume().1);
         }
+        let tok = self.peek().clone();
+        let span = self.peek_span();
         let error_msg = format!("Expected {:?}{}", kind, asi_hint(&tok));
         Err(ParserError::UnexpectedToken(error_msg, tok, span))
     }

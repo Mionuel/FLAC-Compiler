@@ -22,7 +22,6 @@ use crate::{
     types::{self, Type},
 };
 use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
-use crate::parser::ParserError;
 
 //     my_func(b: bool): int {
 //   if (b) {

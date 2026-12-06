@@ -1,0 +1,7 @@
+add(a: int, b: ) : int {
+    return a +
+}
+
+main() : int {
+    return add(3, 5
+}

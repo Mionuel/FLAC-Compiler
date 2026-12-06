@@ -1,7 +1,9 @@
 main() : int {
-    if (5 - 90 < ) {
-        return 4;
-    }
-
-    return 5 + ;
+    x : int = ;
+    return   * 3;
 }
+
+// main() : bool {
+//    x : int = Error;
+//    return Error;
+// }
