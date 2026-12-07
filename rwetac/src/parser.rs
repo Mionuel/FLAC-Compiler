@@ -13,7 +13,6 @@
 use core::panic;
 use std::fmt;
 
-use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
 use crate::lexer::Lexer;
 use crate::types::Type;
 use crate::util::Merge;
@@ -22,6 +21,7 @@ use logos::Span;
 use peekmore::PeekMore;
 use peekmore::PeekMoreIterator;
 use tracing::{debug, info, instrument, warn};
+use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
 
 /// An error produced during parsing.
 #[derive(Debug)]
@@ -117,7 +117,7 @@ impl<'a> Parser<'a> {
         Parser {
             lexer: lexer.peekmore(),
             input_length: len,
-            diagnostics: diagnostics,
+            diagnostics: diagnostics
         }
     }
 
@@ -218,12 +218,12 @@ impl<'a> Parser<'a> {
                     decls.push(decl);
                     if let Err(e) = self.expect(Token::Semicolon) {
                         self.diagnostics.push(e.into());
-                        self.recov_declaration();
+                        self.recov_until(&[Token::Semicolon, Token::Record]);
                     }
                 }
                 Err(e) => {
                     self.diagnostics.push(e.into());
-                    self.recov_declaration();
+                    self.recov_until(&[Token::Semicolon, Token::Record]);
                 }
             }
         }
@@ -231,22 +231,19 @@ impl<'a> Parser<'a> {
         Program { decls }
     }
 
-    // tries to recover the parser by reaching the next declaration
-    fn recov_declaration(&mut self) {
-        while !self.is_eof() {
-            match self.peek() {
-                Token::Semicolon => {
-                    self.consume();
-                    return;
-                }
-                Token::Record => return,
-                _ => {
-                    self.consume();
-                }
-            }
+    // a helper for trying to recover up the token stream until one of the stop_tokens is found
+    // also consume the optional semicolon if found
+    fn recov_until(&mut self, stop_tokens: &[Token]) {
+        while !self.is_eof() && !stop_tokens.contains(self.peek()) {
+            self.consume();
+        }
+
+        if *self.peek() == Token::Semicolon {
+            self.consume();
         }
     }
 
+    // tries to recover the parser by reaching the next declaration
     fn parse_declaration(&mut self) -> PResult<Declaration> {
         match self.peek() {
             Token::Var(_) => {
@@ -310,7 +307,16 @@ impl<'a> Parser<'a> {
         self.expect(Token::LParen)?;
         // Parse params
         let (params, types) = self.parse_params()?.into_iter().unzip();
-        self.expect(Token::RParen)?;
+
+        if let Err(e) = self.expect(Token::RParen) {
+            self.diagnostics.push(e.into());
+            while !matches!(self.peek(), Token::RParen | Token::Colon | Token::LBrace | Token::Eof) {
+                self.consume();
+            }
+            if *self.peek() == Token::RParen {
+                self.consume();
+            }
+        }
         // Check return type
 
         let ret_t: Vec<Type> = match self.peek() {
@@ -396,27 +402,17 @@ impl<'a> Parser<'a> {
                 Ok(stmt) => stmts.push(stmt),
                 Err(e) => {
                     self.diagnostics.push(e.into());
-                    self.recov_statement();
+                    self.recov_until(&[
+                        Token::Semicolon,
+                        Token::RBrace,
+                        Token::If,
+                        Token::While,
+                        Token::Return,
+                    ]);
                 }
             }
         }
         stmts
-    }
-
-    fn recov_statement(&mut self) {
-        while !self.is_eof() {
-            match self.peek() {
-                Token::Semicolon => {
-                    self.consume();
-                    return;
-                }
-                // Stop before tokens that start a new statement or close the block
-                Token::RBrace | Token::If | Token::While | Token::Return => return,
-                _ => {
-                    self.consume();
-                }
-            }
-        }
     }
     // len: int = 100
     // 2 n’: int = -1
@@ -502,10 +498,7 @@ impl<'a> Parser<'a> {
 
                                 // checks if the init had errors inside it
                                 let init_errored = match &init {
-                                    Some(Expression {
-                                        kind: ExpressionKind::Error,
-                                        ..
-                                    }) => true,
+                                    Some(Expression { kind: ExpressionKind::Error, .. }) => true,
                                     _ => false,
                                 };
 
@@ -720,9 +713,8 @@ impl<'a> Parser<'a> {
 
                 Expression {
                     kind: ExpressionKind::Error,
-                    span,
-                }
-            }
+                    span
+            }}
         };
 
         while let Some(op) = self.peek_binop() {
@@ -935,7 +927,7 @@ impl<'a> Parser<'a> {
             | Token::LParen
             | Token::StringLiteral(_) => {}
             // this
-            Token::LBrace if !self.is_block() => {}
+            | Token::LBrace if !self.is_block() => {}
             _ => {
                 return Err(ParserError::UnexpectedToken(
                     "Primary Expression not possible!".to_string(),
@@ -972,8 +964,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_array_literal(&mut self) -> PResult<Expression> {
-        let elems =
-            self.parse_sep_list_comma_trailing(Token::RBrace, |p| Ok(p.parse_expression(0)))?;
+        let elems = self.parse_sep_list_comma_trailing(Token::RBrace, |p| Ok(p.parse_expression(0)))?;
         let span_end = self.expect(Token::RBrace)?;
         Ok(Expression {
             kind: ExpressionKind::ArrayLit(elems),
