@@ -60,6 +60,10 @@ impl Diagnostics {
         self.diagnostics.push(diagnostic);
     }
 
+    pub fn last(&self) -> Option<&Diagnostic> {
+        self.diagnostics.last()
+    }
+
     pub fn has_errors(&self) -> bool {
         !self.diagnostics.is_empty()
     }

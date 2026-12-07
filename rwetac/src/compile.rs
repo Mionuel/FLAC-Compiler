@@ -92,14 +92,16 @@ pub fn compile(
         parser.parse()
     };
 
-    if diagnostics.has_errors() {
-        diagnostics.print(&source_map);
-        anyhow::bail!("Compilation failed");
-    }
-
     if stage == Stage::Parse {
         println!("{:?}", ast);
+        if diagnostics.has_errors() {
+            diagnostics.print(&source_map);
+        }
         return Ok(());
+    }
+
+    if diagnostics.has_errors() {
+        diagnostics.print(&source_map);
     }
 
     // Resolve variables and check for duplicates
@@ -119,7 +121,7 @@ pub fn compile(
     // Typecheck
     let _tcheck_span = span!(Level::INFO, "Typecheck").entered();
 
-    let mut typechecker = Typechecker::new(diagnostics);
+    let mut typechecker = Typechecker::new(Diagnostics::new());
     let diagnostics = {
         let _tc_span = span!(Level::INFO, "Typechecking").entered();
         typechecker.typecheck(&ast)

@@ -299,6 +299,31 @@ impl<'a> Parser<'a> {
         }
         Ok(members)
     }
+
+
+    // expects a token
+    // if it wasn't found => consume until stop_tokens
+    // also consumes expected if it was found
+    fn expect_or_recov(&mut self, expected: Token, stop_tokens: &[Token]) -> Option<Span> {
+        match self.expect(expected.clone()) {
+            Ok(span) => Some(span),
+            Err(e) => {
+                self.diagnostics.push(e.into());
+                while !self.is_eof()
+                    && *self.peek() != expected
+                    && !stop_tokens.contains(self.peek())
+                {
+                    self.consume();
+                }
+                if *self.peek() == expected {
+                    Some(self.consume().1)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
     // sort(a: int[]) { } ratadd(p1:int, q1:int, p2:int, q2:int) : int, int
     // #[instrument(skip(self))]
     fn parse_function(&mut self) -> PResult<Function> {
@@ -310,22 +335,19 @@ impl<'a> Parser<'a> {
 
         if let Err(e) = self.expect(Token::RParen) {
             self.diagnostics.push(e.into());
-            while !matches!(self.peek(), Token::RParen | Token::Colon | Token::LBrace | Token::Eof) {
-                self.consume();
-            }
-            if *self.peek() == Token::RParen {
-                self.consume();
-            }
         }
         // Check return type
 
         let ret_t: Vec<Type> = match self.peek() {
             Token::Colon => {
                 self.consume();
-                // Throw away span information
-                let vec_span: Vec<(Type, std::ops::Range<usize>)> =
-                    self.parse_sep_list_comma(Token::LBrace, |p| p.parse_type())?;
-                vec_span.into_iter().map(|(ty, _)| ty).collect()
+                match self.parse_sep_list_comma(Token::LBrace, |p| p.parse_type()) {
+                    Ok(tys) => tys.into_iter().map(|(ty, _)| ty).collect(),
+                    Err(e) => {
+                        self.diagnostics.push(e.into());
+                        vec![]
+                    }
+                }
             }
             _ => vec![],
         };
@@ -333,12 +355,18 @@ impl<'a> Parser<'a> {
             param_types: types,
             ret_type: ret_t,
         };
-        self.expect(Token::LBrace)?;
         // Parse Body
-        let body = Block {
-            stmts: self.parse_block(),
+        let has_body = self
+            .expect_or_recov(Token::LBrace, &[Token::Semicolon])
+            .is_some();
+
+        let stmts = if has_body {
+            let stmts = self.parse_block();
+            self.expect_or_recov(Token::RBrace, &[Token::Semicolon]);
+            stmts
+        } else {
+            vec![]
         };
-        self.expect(Token::RBrace)?;
 
         // Construct Type
 
@@ -346,7 +374,7 @@ impl<'a> Parser<'a> {
             name,
             params,
             f_type,
-            body,
+            body: Block { stmts },
             span: span_name,
         })
     }
@@ -496,18 +524,9 @@ impl<'a> Parser<'a> {
                                     _ => (None, vd.span.clone()),
                                 };
 
-                                // checks if the init had errors inside it
-                                let init_errored = match &init {
-                                    Some(Expression { kind: ExpressionKind::Error, .. }) => true,
-                                    _ => false,
-                                };
-
-                                // this logic prevents from reporting both the init errors and the missing semicolon
                                 if *self.peek() == Token::Semicolon {
-                                    // consume the ; as usual
                                     self.consume();
-                                } else if !init_errored {
-                                    // if the init had no errors and ; is really missing => expect it
+                                } else if !self.errored_at_peek() {
                                     self.expect(Token::Semicolon)?;
                                 }
 
@@ -577,11 +596,25 @@ impl<'a> Parser<'a> {
         }
     }
 
+    // checks if there was an error already at the next token
+    // this was done mainly to remove the extra unexpected ;
+    fn errored_at_peek(&mut self) -> bool {
+        let span = self.peek_span();
+        self.diagnostics
+            .last()
+            .is_some_and(|d| d.primary_span.span == span)
+    }
+
     fn parse_return(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::Return)?;
         // Relies on Semicolon
         let es = self.parse_sep_list_comma(Token::Semicolon, |p| Ok(p.parse_expression(0)))?;
-        self.expect(Token::Semicolon)?;
+        // before reporting the missing ; check if there is an error at that span already
+        if *self.peek() == Token::Semicolon {
+            self.consume();
+        } else if !self.errored_at_peek() {
+            self.expect(Token::Semicolon)?;
+        }
         let kind = StatementKind::Return(es);
         Ok(Statement {
             kind,
