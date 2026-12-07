@@ -13,6 +13,7 @@
 use core::panic;
 use std::fmt;
 
+use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
 use crate::lexer::Lexer;
 use crate::types::Type;
 use crate::util::Merge;
@@ -21,7 +22,6 @@ use logos::Span;
 use peekmore::PeekMore;
 use peekmore::PeekMoreIterator;
 use tracing::{debug, info, instrument, warn};
-use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
 
 /// An error produced during parsing.
 #[derive(Debug)]
@@ -117,7 +117,7 @@ impl<'a> Parser<'a> {
         Parser {
             lexer: lexer.peekmore(),
             input_length: len,
-            diagnostics: diagnostics
+            diagnostics: diagnostics,
         }
     }
 
@@ -502,7 +502,10 @@ impl<'a> Parser<'a> {
 
                                 // checks if the init had errors inside it
                                 let init_errored = match &init {
-                                    Some(Expression { kind: ExpressionKind::Error, .. }) => true,
+                                    Some(Expression {
+                                        kind: ExpressionKind::Error,
+                                        ..
+                                    }) => true,
                                     _ => false,
                                 };
 
@@ -717,8 +720,9 @@ impl<'a> Parser<'a> {
 
                 Expression {
                     kind: ExpressionKind::Error,
-                    span
-            }}
+                    span,
+                }
+            }
         };
 
         while let Some(op) = self.peek_binop() {
@@ -931,7 +935,7 @@ impl<'a> Parser<'a> {
             | Token::LParen
             | Token::StringLiteral(_) => {}
             // this
-            | Token::LBrace if !self.is_block() => {}
+            Token::LBrace if !self.is_block() => {}
             _ => {
                 return Err(ParserError::UnexpectedToken(
                     "Primary Expression not possible!".to_string(),
@@ -968,7 +972,8 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_array_literal(&mut self) -> PResult<Expression> {
-        let elems = self.parse_sep_list_comma_trailing(Token::RBrace, |p| Ok(p.parse_expression(0)))?;
+        let elems =
+            self.parse_sep_list_comma_trailing(Token::RBrace, |p| Ok(p.parse_expression(0)))?;
         let span_end = self.expect(Token::RBrace)?;
         Ok(Expression {
             kind: ExpressionKind::ArrayLit(elems),

@@ -1,0 +1,9 @@
+main() : int {
+    a:int = 1;
+    b:int = 2;
+    if (a<b) {
+        return false;
+    }
+
+    return true;
+}

@@ -1,12 +1,13 @@
+use crate::source_map::SourceMap;
+use colored::Colorize;
+use logos::Span;
 use std::fmt;
 use std::fmt::{Display, Formatter};
-use logos::Span;
-use crate::source_map::SourceMap;
 
 #[derive(Clone)]
 pub enum Severity {
     Error,
-    Warning
+    Warning,
 }
 
 impl Display for Severity {
@@ -22,7 +23,7 @@ impl Display for Severity {
 // a span with a message
 pub struct Label {
     pub span: Span,
-    pub message: String
+    pub message: String,
 }
 
 impl Label {
@@ -39,7 +40,7 @@ pub struct Diagnostic {
     pub primary_span: Label,
     // a vector since some operations may produce more than 1 error (e.g. bop)
     pub secondary_span: Vec<Label>,
-    pub suggestion: Option<String>
+    pub suggestion: Option<String>,
 }
 
 // would be propagated through every component with an error
@@ -50,7 +51,9 @@ pub struct Diagnostics {
 
 impl Diagnostics {
     pub fn new() -> Self {
-        Self {diagnostics: Vec::new()}
+        Self {
+            diagnostics: Vec::new(),
+        }
     }
 
     pub fn push(&mut self, diagnostic: Diagnostic) {
@@ -65,16 +68,20 @@ impl Diagnostics {
         for diag in &self.diagnostics {
             eprintln!(
                 "[{}] {}",
-                diag.severity,
+                (diag.severity).to_string().red().bold(),
                 diag.primary_span.format_srcmap(source_map)
             );
 
             for label in &diag.secondary_span {
-                eprintln!("  note: {}", label.format_srcmap(source_map));
+                eprintln!(
+                    "  {}: {}",
+                    "note".white().bold(),
+                    label.format_srcmap(source_map)
+                );
             }
 
             if let Some(suggestion) = &diag.suggestion {
-                eprintln!("  help: {}", suggestion.trim());
+                eprintln!("  {}: {}", "help".cyan().bold(), suggestion.trim());
             }
         }
     }
@@ -85,7 +92,7 @@ impl Label {
     pub fn new(span: &Span, message: String) -> Self {
         Self {
             span: span.clone(),
-            message
+            message,
         }
     }
 }

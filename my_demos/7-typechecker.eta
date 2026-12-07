@@ -1,0 +1,6 @@
+main() : int {
+    x: bool = 10;
+    y: int = true;
+    z: bool = 20;
+    return false
+}

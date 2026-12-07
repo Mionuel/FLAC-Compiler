@@ -63,7 +63,7 @@ pub enum ExpressionKind {
     Subscript(Box<Expression>, Box<Expression>),
     /// Field access on a record (e.g. `p.x`).
     Dot(Box<Expression>, String),
-    Error
+    Error,
 }
 
 /// An expression node with source span information.
@@ -137,7 +137,7 @@ pub enum StatementKind {
     Compound(Block),
 
     /// An `if` statement with an optional `else` branch.
-    If {    
+    If {
         guard: Expression,
         then_br: Box<Statement>,
         else_br: Option<Box<Statement>>,

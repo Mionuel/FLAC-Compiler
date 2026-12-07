@@ -14,6 +14,7 @@ use std::io::BufWriter;
 use std::path::Path;
 use tracing::{Level, info, span};
 
+use crate::diagnostics::Diagnostics;
 use crate::emitter;
 use crate::lexer;
 use crate::opt::optimizer;
@@ -25,7 +26,6 @@ use crate::typecheck::Typechecker;
 use crate::wtac;
 use crate::wtac::wtac_gen::WtacGen;
 use anyhow::Context;
-use crate::diagnostics::Diagnostics;
 
 /// Compiles a single `.eta` source file.
 ///
@@ -96,7 +96,6 @@ pub fn compile(
         diagnostics.print(&source_map);
         anyhow::bail!("Compilation failed");
     }
-
 
     if stage == Stage::Parse {
         println!("{:?}", ast);

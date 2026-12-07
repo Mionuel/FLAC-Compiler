@@ -16,12 +16,12 @@ use std::collections::HashSet;
 
 use tracing::{debug, instrument};
 
+use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
 use crate::{
     ast::*,
     symbols::{Attr, Entry, MemberEntry, RecordEntry, SymbolTable},
     types::{self, Type},
 };
-use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
 
 //     my_func(b: bool): int {
 //   if (b) {
@@ -73,24 +73,23 @@ pub enum TypeError {
 impl From<TypeError> for Diagnostic {
     fn from(error: TypeError) -> Diagnostic {
         match error {
-            TypeError::MismatchedTypes { msg, expected, span } => {
-                Diagnostic {
-                    severity: Severity::Error,
-                    primary_span: Label::new(&span.clone(), msg),
-                    secondary_span: vec![Label::new(&span.clone(), expected.to_string())],
-                    suggestion: None,
-                }
+            TypeError::MismatchedTypes {
+                msg,
+                expected,
+                span,
+            } => Diagnostic {
+                severity: Severity::Error,
+                primary_span: Label::new(&span.clone(), msg),
+                secondary_span: vec![Label::new(&span.clone(), expected.to_string())],
+                suggestion: None,
             },
-            TypeError::Generic { msg, span } => {
-                Diagnostic {
-                    severity: Severity::Error,
-                    primary_span: Label::new(&span.clone(), msg),
-                    secondary_span: Vec::new(),
-                    suggestion: None,
-                }
-            }
+            TypeError::Generic { msg, span } => Diagnostic {
+                severity: Severity::Error,
+                primary_span: Label::new(&span.clone(), msg),
+                secondary_span: Vec::new(),
+                suggestion: None,
+            },
         }
-
     }
 }
 
@@ -117,10 +116,10 @@ type TypeResult = Result<(), TypeError>;
 pub struct Typechecker {
     pub symtab: SymbolTable,
     // making the struct own it makes it much simpler
-    pub diagnostics: Diagnostics
+    pub diagnostics: Diagnostics,
 }
 
-impl Default for Typechecker{
+impl Default for Typechecker {
     fn default() -> Self {
         let diagnostics = Diagnostics::new();
         Self::new(diagnostics)
@@ -140,7 +139,10 @@ impl<'a> Typechecker {
             ret_type: vec![Type::Int],
         };
         symtab.add_fun("length".to_string(), length_f_type, true);
-        Typechecker { symtab, diagnostics }
+        Typechecker {
+            symtab,
+            diagnostics,
+        }
     }
 
     // TODO: wire up diagnostics here
@@ -437,13 +439,18 @@ impl<'a> Typechecker {
         let (last_stmt, preceding_stmts) = block.stmts.split_last().unwrap();
         // All except last have to have type unit
         for s in preceding_stmts {
-            let stmt_t = self.typecheck_statement(s, ret_t)?;
-            if stmt_t != StatementType::Unit {
-                return Err(TypeError::Generic {
-                    msg: "This statement always returns, so the statements after it are unreachable"
-                        .to_string(),
-                    span: s.span.clone(),
-                });
+            match self.typecheck_statement(s, ret_t) {
+                Ok(stmt_t) => {
+                    if stmt_t != StatementType::Unit {
+                        return Err(TypeError::Generic {
+                            msg: "This statement always returns, so the statements after it are unreachable".to_string(),
+                            span: s.span.clone(),
+                        });
+                    }
+                }
+                Err(e) => {
+                    self.diagnostics.push(e.into());
+                }
             }
         }
         // Result of Block is result of last stmt
@@ -778,6 +785,7 @@ impl<'a> Typechecker {
                     .iter()
                     .map(|e| self.typecheck_expression(e))
                     .collect::<Result<_, _>>()?;
+                
                 match es_t.as_slice() {
                     [] => Type::Array {
                         elem_type: Box::new(Type::Unknown),
@@ -871,9 +879,10 @@ impl<'a> Typechecker {
             ExpressionKind::Error => {
                 // TODO: changes this
                 return Err(TypeError::Generic {
-                msg: "Expression in Dot has to be Record Type!".to_string(),
-                span: expr.span.clone(),
-            });}
+                    msg: "Expression in Dot has to be Record Type!".to_string(),
+                    span: expr.span.clone(),
+                });
+            }
         };
         Ok(e)
     }
@@ -983,45 +992,65 @@ impl<'a> Typechecker {
         e1: &Expression,
         e2: &Expression,
     ) -> Result<Type, TypeError> {
-        let e1_ty = self.typecheck_expression(e1)?;
-        let e2_ty = self.typecheck_expression(e2)?;
+        let e1_ty = self.typecheck_expression(e1);
+        let e2_ty = self.typecheck_expression(e2);
 
-        let res_ty = match op {
-            BinOp::Add if is_arr(&e1_ty) && is_arr(&e2_ty) => {
-                if !Self::eq_mod_unknown(&e1_ty, &e2_ty) {
-                    return Err(TypeError::Generic {
-                        msg: format!("Array Types are not equal. Found {} and {}", e1_ty, e2_ty),
-                        span: e1.span.clone(),
-                    });
-                }
-                // Since types are equal we know that they have same dimension
-                // If unknown was used we want the more specific type
-                // Or is that handled in the statement Similar for function callsS
-                Self::unify(&e1_ty, &e2_ty)
+        match (e1_ty, e2_ty) {
+            (Ok(e1_ty), Ok(e2_ty)) => {
+                let res_ty = match op {
+                    BinOp::Add if is_arr(&e1_ty) && is_arr(&e2_ty) => {
+                        if !Self::eq_mod_unknown(&e1_ty, &e2_ty) {
+                            return Err(TypeError::Generic {
+                                msg: format!(
+                                    "Array Types are not equal. Found {} and {}",
+                                    e1_ty, e2_ty
+                                ),
+                                span: e1.span.clone(),
+                            });
+                        }
+                        // Since types are equal we know that they have same dimension
+                        // If unknown was used we want the more specific type
+                        // Or is that handled in the statement Similar for function callsS
+                        Self::unify(&e1_ty, &e2_ty)
+                    }
+                    BinOp::Add | BinOp::Sub | BinOp::Mult | BinOp::Div | BinOp::Mod
+                        if e1_ty == Type::Int && e2_ty == Type::Int =>
+                    {
+                        e1_ty
+                    }
+                    BinOp::Lt | BinOp::Leq | BinOp::Gt | BinOp::Geq
+                        if e1_ty == Type::Int && e2_ty == Type::Int =>
+                    {
+                        Type::Bool
+                    }
+                    BinOp::And | BinOp::Or if e1_ty == Type::Bool && e2_ty == Type::Bool => {
+                        Type::Bool
+                    }
+                    BinOp::Eq | BinOp::Neq if e1_ty == e2_ty => Type::Bool,
+                    _ => {
+                        return Err(TypeError::Generic {
+                            msg: format!(
+                                "Binary Operation with invalid Type! e1 : {} e2 : {}",
+                                e1_ty, e2_ty
+                            ),
+                            span: e1.span.clone(),
+                        });
+                    }
+                };
+                Ok(res_ty)
             }
-            BinOp::Add | BinOp::Sub | BinOp::Mult | BinOp::Div | BinOp::Mod
-                if e1_ty == Type::Int && e2_ty == Type::Int =>
-            {
-                e1_ty
+            (Ok(_e1_ty),Err(e2_ty)) => {
+                return Err(e2_ty)
             }
-            BinOp::Lt | BinOp::Leq | BinOp::Gt | BinOp::Geq
-                if e1_ty == Type::Int && e2_ty == Type::Int =>
-            {
-                Type::Bool
+            (Err(e1_ty),Ok(_e2_ty)) => {
+                return Err(e1_ty)
             }
-            BinOp::And | BinOp::Or if e1_ty == Type::Bool && e2_ty == Type::Bool => Type::Bool,
-            BinOp::Eq | BinOp::Neq if e1_ty == e2_ty => Type::Bool,
-            _ => {
-                return Err(TypeError::Generic {
-                    msg: format!(
-                        "Binary Operation with invalid Type! e1 : {} e2 : {}",
-                        e1_ty, e2_ty
-                    ),
-                    span: e1.span.clone(),
-                });
+            (Err(e1_ty),Err(e2_ty)) => {
+                self.diagnostics.push(e1_ty.into());
+                return Err(e2_ty)
             }
-        };
-        Ok(res_ty)
+        }
+        
     }
 }
 
