@@ -117,7 +117,7 @@ impl<'a> Parser<'a> {
         Parser {
             lexer: lexer.peekmore(),
             input_length: len,
-            diagnostics: diagnostics
+            diagnostics
         }
     }
 
@@ -308,13 +308,19 @@ impl<'a> Parser<'a> {
         match self.expect(expected.clone()) {
             Ok(span) => Some(span),
             Err(e) => {
-                self.diagnostics.push(e.into());
+                // the guard prevents duplicates from being pushed
+                if !self.errored_at_peek() {
+                    self.diagnostics.push(e.into());
+                }
+
+                // consume until eof or expected or stop is found
                 while !self.is_eof()
                     && *self.peek() != expected
                     && !stop_tokens.contains(self.peek())
                 {
                     self.consume();
                 }
+                // if next is expected => consume
                 if *self.peek() == expected {
                     Some(self.consume().1)
                 } else {
@@ -378,11 +384,11 @@ impl<'a> Parser<'a> {
             ret_type: ret_t,
         };
         // Parse Body
-        let has_body = self
+        let found_body = self
             .expect_or_recov(Token::LBrace, &[Token::Semicolon])
             .is_some();
 
-        let stmts = if has_body {
+        let stmts = if found_body {
             let stmts = self.parse_block();
             self.expect_or_recov(Token::RBrace, &[Token::Semicolon]);
             stmts

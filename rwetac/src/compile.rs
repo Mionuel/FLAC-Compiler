@@ -85,23 +85,25 @@ pub fn compile(
     //     }
     // }
     let source_map = SourceMap::new(input.clone());
-    let diagnostics = Diagnostics::new();
-    let (mut ast, diagnostics) = {
+    let prs_diagnostics = Diagnostics::new();
+    let (mut ast, prs_diagnostics) = {
         let _parse_span = span!(Level::INFO, "Parsing").entered();
-        let mut parser = parser::Parser::new(lexer, diagnostics);
+        let mut parser = parser::Parser::new(lexer, prs_diagnostics);
         parser.parse()
     };
 
     if stage == Stage::Parse {
         println!("{:?}", ast);
-        if diagnostics.has_errors() {
-            diagnostics.print(&source_map);
+        if prs_diagnostics.has_errors() {
+            prs_diagnostics.print(&source_map);
+            anyhow::bail!("Compilation failed");
         }
         return Ok(());
     }
 
-    if diagnostics.has_errors() {
-        diagnostics.print(&source_map);
+    if prs_diagnostics.has_errors() {
+        prs_diagnostics.print(&source_map);
+        anyhow::bail!("Compilation failed");
     }
 
     // Resolve variables and check for duplicates
@@ -122,13 +124,13 @@ pub fn compile(
     let _tcheck_span = span!(Level::INFO, "Typecheck").entered();
 
     let mut typechecker = Typechecker::new(Diagnostics::new());
-    let diagnostics = {
+    let tc_diagnostics = {
         let _tc_span = span!(Level::INFO, "Typechecking").entered();
         typechecker.typecheck(&ast)
     };
 
-    if diagnostics.has_errors() {
-        diagnostics.print(&source_map);
+    if tc_diagnostics.has_errors() {
+        tc_diagnostics.print(&source_map);
         anyhow::bail!("Compilation failed");
     }
 
