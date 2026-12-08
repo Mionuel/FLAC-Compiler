@@ -23,7 +23,7 @@ impl Display for Suggestion {
             Suggestion::Help(msg) => ("[help]".cyan().bold(), msg),
         };
 
-        write!(f, "\n{tag} {}", msg.trim())
+        write!(f, "{tag} {}", msg.trim())
     }
 }
 
@@ -75,6 +75,9 @@ impl Diagnostics {
     }
 
     pub fn push(&mut self, diagnostic: Diagnostic) {
+        if self.diagnostics.last().is_some_and(|last| last.primary_span.span.start == diagnostic.primary_span.span.start) {
+            return;
+        }
         self.diagnostics.push(diagnostic);
     }
 

@@ -45,14 +45,26 @@ impl ParserError {
 }
 
 // allows you to just do diagnostics.push(ParserError)
-// TODO: add more info here
 impl From<ParserError> for Diagnostic {
     fn from(error: ParserError) -> Diagnostic {
+        let (span, message, suggestion) = match error {
+            ParserError::UnexpectedToken(msg, token, span, suggestion) => (
+                span,
+                format!("Unexpected Token {}! {}", token, msg),
+                suggestion,
+            ),
+            ParserError::InvalidExpression(msg, e, span) => (
+                span,
+                format!("Invalid Expression: {:?} {}", e, msg),
+                None,
+            ),
+        };
+
         Diagnostic {
             severity: Severity::Error,
-            primary_span: Label::new(error.span(), error.to_string()),
+            primary_span: Label::new(&span, message),
             secondary_span: Vec::new(),
-            suggestion: None,
+            suggestion,
         }
     }
 }
@@ -382,7 +394,12 @@ impl<'a> Parser<'a> {
         // Parse params
         let (params, types) = self.parse_params().into_iter().unzip();
 
-        self.expect_diag(Token::RParen);
+        if let Err(err) = self.expect(Token::RParen) {
+                let mut diag: Diagnostic = err.into();
+                diag.suggestion
+                    .replace(Suggestion::Help("close the parameter list with ')'".into()));
+                self.diagnostics.push(diag);
+        }
 
         // Parse return
         let ret_t: Vec<Type> = match self.peek() {
