@@ -248,7 +248,7 @@ impl<'a> Parser<'a> {
         match self.peek() {
             Token::Var(_) => {
                 let decl = match self.peek_n(1) {
-                    Token::LParen => Declaration::FunDecl(self.parse_function()?),
+                    Token::LParen => Declaration::FunDecl(self.parse_function()),
                     _ => Declaration::Global(self.parse_variable_declaration()?),
                 };
                 Ok(decl)
@@ -326,21 +326,43 @@ impl<'a> Parser<'a> {
 
     // sort(a: int[]) { } ratadd(p1:int, q1:int, p2:int, q2:int) : int, int
     // #[instrument(skip(self))]
-    fn parse_function(&mut self) -> PResult<Function> {
-        let (name, span_name) = self.expect_id()?;
+    fn parse_function(&mut self) -> Function {
+        let (name, span_name) = match self.expect_id() {
+            Ok(id) => id,
+            Err(e) => {
+                let span = e.span().clone();
+                self.diagnostics.push(e.into());
+                (String::new(), span)
+            }
+        };
+
         info!("Parsing function {}", name);
-        self.expect(Token::LParen)?;
+
+        if let Err(e) = self.expect(Token::LParen) {
+            self.diagnostics.push(e.into());
+        }
         // Parse params
-        let (params, types) = self.parse_params()?.into_iter().unzip();
+        let (params, types) = self.parse_params().into_iter().unzip();
 
         if let Err(e) = self.expect(Token::RParen) {
             self.diagnostics.push(e.into());
         }
-        // Check return type
 
+        // Parse return
         let ret_t: Vec<Type> = match self.peek() {
             Token::Colon => {
                 self.consume();
+                // detects a missing return type after :
+                if *self.peek() == Token::LBrace {
+                    let span = self.peek_span();
+                    self.diagnostics.push(
+                        ParserError::UnexpectedToken(
+                            "Expected a return type after ':'".to_string(),
+                            Token::LBrace,
+                            span,
+                        ).into(),
+                    );
+                }
                 match self.parse_sep_list_comma(Token::LBrace, |p| p.parse_type()) {
                     Ok(tys) => tys.into_iter().map(|(ty, _)| ty).collect(),
                     Err(e) => {
@@ -369,25 +391,32 @@ impl<'a> Parser<'a> {
         };
 
         // Construct Type
-
-        Ok(Function {
+        Function {
             name,
             params,
             f_type,
             body: Block { stmts },
             span: span_name,
-        })
+        }
     }
 
-    fn parse_params(&mut self) -> PResult<Vec<(String, Type)>> {
-        // let mut params = Vec::new();
+    fn parse_params(&mut self) -> Vec<(String, Type)> {
         let ps = |p: &mut Self| {
             let (name, _span_name) = p.expect_id()?;
             p.expect(Token::Colon)?;
             let (t, _) = p.parse_type()?;
             Ok((name, t))
         };
-        self.parse_sep_list_comma(Token::RParen, ps)
+        // error recovery for parse_sep_list_comma
+        match self.parse_sep_list_comma(Token::RParen, ps) {
+            Ok(params) => params,
+            Err(e) => {
+                self.diagnostics.push(e.into());
+                // stop at `)` without consuming it: parse_function's expect_report(RParen) takes it
+                self.recov_until(&[Token::RParen, Token::Semicolon, Token::LBrace]);
+                vec![]
+            }
+        }
     }
 
     // Only primary types (Used for array declarations)
@@ -635,7 +664,7 @@ impl<'a> Parser<'a> {
             }
         };
 
-        self.parse_sep_list_comma(Token::Equal, ps)
+        Ok(self.parse_sep_list_comma(Token::Equal, ps))?
     }
     // a : int b : int[2][] Local and array Declaration b : int[2] = "ab" allowed!
     // However, here we only parse b:int[2] since this can be part of an multi assignment or normal declaration
