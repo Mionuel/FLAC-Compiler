@@ -10,10 +10,6 @@ mul (a: int
     return a * b
 }
 
-div (a: int, b: int) : 5 {
-    return a *
-}
-
 main() : {
     return add(3, 5);
 }

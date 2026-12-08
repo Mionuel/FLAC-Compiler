@@ -10,6 +10,24 @@ pub enum Severity {
     Warning,
 }
 
+#[derive(Clone, Debug)]
+pub enum Suggestion {
+    Note(String),
+    Help(String)
+}
+
+impl Display for Suggestion {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let (tag, msg) = match self {
+            Suggestion::Note(msg) => ("[note]".white().bold(), msg),
+            Suggestion::Help(msg) => ("[help]".cyan().bold(), msg),
+        };
+
+        write!(f, "\n{tag} {}", msg.trim())
+    }
+}
+
+
 impl Display for Severity {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
@@ -40,7 +58,7 @@ pub struct Diagnostic {
     pub primary_span: Label,
     // a vector since some operations may produce more than 1 error (e.g. bop)
     pub secondary_span: Vec<Label>,
-    pub suggestion: Option<String>,
+    pub suggestion: Option<Suggestion>,
 }
 
 // would be propagated through every component with an error
@@ -104,7 +122,7 @@ impl Diagnostics {
             }
 
             if let Some(suggestion) = &diag.suggestion {
-                eprintln!("  {}: {}", "help".cyan().bold(), suggestion.trim());
+                eprintln!("{suggestion}");
             }
         }
     }

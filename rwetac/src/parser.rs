@@ -21,24 +21,24 @@ use logos::Span;
 use peekmore::PeekMore;
 use peekmore::PeekMoreIterator;
 use tracing::{debug, info, instrument, warn};
-use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity};
+use crate::diagnostics::{Diagnostic, Diagnostics, Label, Severity, Suggestion};
 
 /// An error produced during parsing.
 #[derive(Debug)]
 pub enum ParserError {
     /// The parser encountered a token it did not expect in the current context.
     /// Contains a descriptive message, the offending token, and its span.
-    UnexpectedToken(String, Token, logos::Span),
+    UnexpectedToken(String, Token, Span, Option<Suggestion>),
 
     /// An expression was found in a position where it is not valid
     /// (e.g. a non-identifier before a function call).
-    InvalidExpression(String, ExpressionKind, logos::Span),
+    InvalidExpression(String, ExpressionKind, Span),
 }
 
 impl ParserError {
-    pub fn span(&self) -> &logos::Span {
+    pub fn span(&self) -> &Span {
         match self {
-            ParserError::UnexpectedToken(_, _, span) => span,
+            ParserError::UnexpectedToken(_, _, span, _) => span,
             ParserError::InvalidExpression(_, _, span) => span,
         }
     }
@@ -60,14 +60,17 @@ impl From<ParserError> for Diagnostic {
 impl fmt::Display for ParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ParserError::UnexpectedToken(msg, token, _) => {
-                writeln!(f, "Unexpected Token {}! Message: {}", token, msg)?
+            ParserError::UnexpectedToken(msg, token, _, suggestion) => {
+                write!(f, "Unexpected Token {}! {}", token, msg)?;
+                if let Some(s) = suggestion {
+                    write!(f, "{s}")?;
+                }
+                Ok(())
             }
             ParserError::InvalidExpression(msg, e, _) => {
-                writeln!(f, "Invalid Expression: {:?} Msg: {}", e, msg)?
+                write!(f, "Invalid Expression: {:?} {}", e, msg)
             }
         }
-        Ok(())
     }
 }
 
@@ -79,14 +82,12 @@ type PResult<T> = Result<T, ParserError>;
 /// The lexer turns newlines into semicolons, so a [`Token::Semicolon`] found
 /// where something else was expected nearly always means a line was broken in
 /// the wrong place rather than that the user typed a `;`.
-fn asi_hint(found: &Token) -> &'static str {
+fn asi_hint(found: &Token) -> Option<Suggestion> {
     match found {
         Token::Semicolon => {
-            ". Note the line break here was turned into a statement separator, so this `;` is \
-             not in the source. If this line was meant to continue the previous one, end the \
-             previous line with the operator or comma"
+            Some(Suggestion::Note("The semicolon ';' was inserted automatically on line break".to_string()))
         }
-        _ => "",
+        _ => None,
     }
 }
 
@@ -187,8 +188,8 @@ impl<'a> Parser<'a> {
         }
         let tok = self.peek().clone();
         let span = self.peek_span();
-        let error_msg = format!("Expected {:?}{}", kind, asi_hint(&tok));
-        Err(ParserError::UnexpectedToken(error_msg, tok, span))
+        let error_msg = format!("Expected {:?}", kind);
+        Err(ParserError::UnexpectedToken(error_msg, tok.clone(), span, asi_hint(&tok)))
     }
 
     // a version of expect that emits a diagnostic
@@ -200,9 +201,9 @@ impl<'a> Parser<'a> {
         let span = self.peek_span();
         if !self.errored_at_peek() {
             let tok = self.peek().clone();
-            let msg = format!("Expected {:?}{}", kind, asi_hint(&tok));
+            let msg = format!("Expected {:?}", kind);
             self.diagnostics
-                .push(ParserError::UnexpectedToken(msg, tok, span.clone()).into());
+                .push(ParserError::UnexpectedToken(msg, tok.clone(), span.clone(), asi_hint(&tok)).into());
         }
         span
     }
@@ -214,7 +215,7 @@ impl<'a> Parser<'a> {
             Token::Var(id) => Ok((id, span)),
             _ => {
                 let error_msg = "Expected Identifer".to_string();
-                Err(ParserError::UnexpectedToken(error_msg, tok, span))
+                Err(ParserError::UnexpectedToken(error_msg, tok, span, None))
             }
         }
     }
@@ -274,6 +275,7 @@ impl<'a> Parser<'a> {
                 "Not a valid Declaration".to_string(),
                 self.peek().clone(),
                 self.peek_span(),
+                None
             )),
         }
     }
@@ -394,6 +396,7 @@ impl<'a> Parser<'a> {
                             "Expected a return type after ':'".to_string(),
                             Token::LBrace,
                             span,
+                            None
                         ).into(),
                     );
                 }
@@ -466,6 +469,7 @@ impl<'a> Parser<'a> {
                     "Should be type".to_string(),
                     t,
                     span,
+                    None
                 ));
             }
         };
@@ -654,7 +658,7 @@ impl<'a> Parser<'a> {
                 } else {
                     "Unexpected Token".to_string()
                 };
-                Err(ParserError::UnexpectedToken(msg, tok, self.peek_span()))
+                Err(ParserError::UnexpectedToken(msg, tok, self.peek_span(), None))
             }
         }
     }
@@ -1029,6 +1033,7 @@ impl<'a> Parser<'a> {
                     "Primary Expression not possible!".to_string(),
                     self.peek().clone(),
                     self.peek_span(),
+                    None
                 ));
             }
         }
@@ -1053,6 +1058,7 @@ impl<'a> Parser<'a> {
                     "Primary Expression not possible!".to_string(),
                     tok,
                     span_tok,
+                    None
                 ));
             }
         };
