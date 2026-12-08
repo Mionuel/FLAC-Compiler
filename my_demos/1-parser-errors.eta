@@ -2,8 +2,3 @@ main() : int {
     x : int =
     return   * 3
 }
-
-// main() : bool {
-//    x : int = Error;
-//    return Error;
-// }

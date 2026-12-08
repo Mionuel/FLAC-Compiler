@@ -191,6 +191,22 @@ impl<'a> Parser<'a> {
         Err(ParserError::UnexpectedToken(error_msg, tok, span))
     }
 
+    // a version of expect that emits a diagnostic
+    // prevents duplicate ones
+    fn expect_diag(&mut self, kind: Token) -> Span {
+        if *self.peek() == kind {
+            return self.consume().1;
+        }
+        let span = self.peek_span();
+        if !self.errored_at_peek() {
+            let tok = self.peek().clone();
+            let msg = format!("Expected {:?}{}", kind, asi_hint(&tok));
+            self.diagnostics
+                .push(ParserError::UnexpectedToken(msg, tok, span.clone()).into());
+        }
+        span
+    }
+
     /// Similar to [`Self::expect`] just specialized for identifiers.
     fn expect_id(&mut self) -> PResult<(String, Span)> {
         let (tok, span) = self.consume();
@@ -253,7 +269,7 @@ impl<'a> Parser<'a> {
                 };
                 Ok(decl)
             }
-            Token::Record => Ok(Declaration::RecordDecl(self.parse_record()?)),
+            Token::Record => Ok(Declaration::RecordDecl(self.parse_record())),
             _ => Err(ParserError::UnexpectedToken(
                 "Not a valid Declaration".to_string(),
                 self.peek().clone(),
@@ -264,19 +280,35 @@ impl<'a> Parser<'a> {
 
     /// Parses a record type declaration. Members are newline-separated:
     /// `record Point {` / `x : int` / `y : bool` / `}`.
-    fn parse_record(&mut self) -> PResult<Record> {
-        let span_keyword = self.expect(Token::Record)?;
-        let (tag, span_name) = self.expect_id()?;
-        self.expect(Token::LBrace)?;
+    fn parse_record(&mut self) -> Record {
+        let span_keyword = self.peek_span();
 
-        let members = self.parse_members()?;
+        self.expect_diag(Token::Record);
 
-        self.expect(Token::RBrace)?;
-        Ok(Record {
+        let (tag, span_name) = self.expect_id().unwrap_or_else(|e| {
+            let span = e.span().clone();
+            self.diagnostics.push(e.into());
+            (String::new(), span)
+        });
+
+        self.expect_diag(Token::LBrace);
+
+        let members = match self.parse_members() {
+            Ok(members) => members,
+            Err(e) => {
+                self.diagnostics.push(e.into());
+                // members can't contain braces, so the next } closes the record
+                self.recov_until(&[Token::RBrace, Token::Record]);
+                vec![]
+            }
+        };
+
+        self.expect_diag(Token::RBrace);
+        Record {
             tag,
             members,
             span: span_keyword.merge(&span_name),
-        })
+        }
     }
 
     fn parse_members(&mut self) -> PResult<Vec<MemberDecl>> {
@@ -344,15 +376,11 @@ impl<'a> Parser<'a> {
 
         info!("Parsing function {}", name);
 
-        if let Err(e) = self.expect(Token::LParen) {
-            self.diagnostics.push(e.into());
-        }
+        self.expect_diag(Token::LParen);
         // Parse params
         let (params, types) = self.parse_params().into_iter().unzip();
 
-        if let Err(e) = self.expect(Token::RParen) {
-            self.diagnostics.push(e.into());
-        }
+        self.expect_diag(Token::RParen);
 
         // Parse return
         let ret_t: Vec<Type> = match self.peek() {

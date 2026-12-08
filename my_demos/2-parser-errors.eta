@@ -5,10 +5,3 @@ main() : int {
 
     return 5 + ;
 }
-
-// main() : int {
-//    if Error {
-//        return 4;
-//    }
-//    return Error;
-// }

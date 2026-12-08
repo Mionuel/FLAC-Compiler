@@ -1,9 +1,9 @@
-record Point {
-    x, y : int
+record Point
+    x, : int
+    // this member won't be checked
+    y
 }
 
-main() : int {
-    p: Point = Point(10, 20
+record Boole {
+    b : bool
 
-    return p.t
-}
