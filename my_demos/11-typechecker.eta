@@ -1,7 +1,0 @@
-main() : int {
-    if (true) {
-        return false;
-    }
-    a:int = "hello";
-    return 1;
-}

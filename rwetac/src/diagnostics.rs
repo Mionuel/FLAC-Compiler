@@ -70,10 +70,29 @@ impl Diagnostics {
 
     pub fn print(&self, source_map: &SourceMap) {
         for diag in &self.diagnostics {
+
+            let (line,col) = source_map.get_span_location(&diag.primary_span.span);
+            let line_text = source_map.get_line(line);
+            let severity = diag.severity.to_string();
+
             eprintln!(
-                "[{}] {}",
-                (diag.severity).to_string().red().bold(),
-                diag.primary_span.format_srcmap(source_map)
+                "[{}] at line {}:{}",
+                severity.red().bold(),
+                line,
+                col
+            );
+
+            eprintln!(
+                "{:>3}| {}",
+                line,
+                line_text
+            );
+
+            eprintln!(
+                "   | {}{} {}",
+                " ".repeat(col-1),
+                "^".red().bold(),
+                diag.primary_span.message.trim()
             );
 
             for label in &diag.secondary_span {

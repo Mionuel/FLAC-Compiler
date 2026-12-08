@@ -203,11 +203,11 @@ impl<'a> Typechecker {
                 {
                     Some(t) => {
                         if t != *var_type {
-                            return Err(TypeError::MismatchedTypes {
+                           self.diagnostics.push(TypeError::MismatchedTypes {
                                 msg: "Type of global and its initializer mismatch".to_string(),
                                 expected: var_type.clone(),
                                 span: span.clone(),
-                            });
+                            }.into());
                         }
                         Ok(())
                     }
@@ -257,27 +257,27 @@ impl<'a> Typechecker {
 
         for MemberDecl { name, t, span } in &rec.members {
             if seen.contains(name) {
-                return Err(TypeError::Generic {
+                self.diagnostics.push(TypeError::Generic {
                     msg: format!("Duplicate member in Record {}", rec.tag),
                     span: span.clone(),
-                });
+                }.into());
             }
             seen.insert(name.clone());
             match t {
                 Type::FunType { .. } => {
-                    return Err(TypeError::Generic {
+                    self.diagnostics.push(TypeError::Generic {
                         msg: format!(
                             "Function Type not allowed inside records. Record {}",
                             rec.tag
                         ),
                         span: span.clone(),
-                    });
+                    }.into());
                 }
                 Type::Record(_) => {
-                    return Err(TypeError::Generic {
+                    self.diagnostics.push(TypeError::Generic {
                         msg: "Record Types currently not allowed inside records!.".to_string(),
                         span: span.clone(),
-                    });
+                    }.into());
                 }
                 _ => (),
             }
@@ -359,12 +359,16 @@ impl<'a> Typechecker {
 
         // If functin has return type then the body has to have type void
         // otherwise just return it
-        let block_t = self.typecheck_block(&fun.body, &tuple_ret_t)?;
-        if !ret_t.is_empty() && block_t != StatementType::Void {
-            return Err(TypeError::Generic {
-                msg: "Function block does not have void as its type!".to_string(),
-                span: fun.span.clone(),
-            });
+        match self.typecheck_block(&fun.body, &tuple_ret_t){
+            Ok(block_t)=>{
+                if !ret_t.is_empty() && block_t != StatementType::Void {
+                    return Err(TypeError::Generic {
+                    msg: "Function block does not have void as its type!".to_string(),
+                    span: fun.span.clone(),
+                });
+            }
+            },
+            Err(e)=>self.diagnostics.push(e.into())
         }
         Ok(())
     }
@@ -542,10 +546,17 @@ impl<'a> Typechecker {
         span: &logos::Span,
         ret_t: &Type,
     ) -> Result<StatementType, TypeError> {
-        let es_ty: Vec<Type> = es
-            .iter()
-            .map(|e| self.typecheck_expression(e))
-            .collect::<Result<_, _>>()?;
+        let mut es_ty: Vec<Type> = Vec::new();
+        for ret in es{
+            match self.typecheck_expression(ret) {
+                Ok(ty)=>es_ty.push(ty),
+                Err(e)=>{
+                    self.diagnostics.push(e.into());
+                    es_ty.push(Type::Unknown);
+                },
+            }
+        }
+
         // Function calls return tuples
         let unfold_es_ty = Self::unfold_tuple_types(es_ty);
 
@@ -586,11 +597,18 @@ impl<'a> Typechecker {
     fn typecheck_scalar_decl(&mut self, vd: &VarDeclaration) -> Result<StatementType, TypeError> {
         match &vd.init {
             Some(e) => {
-                let e_ty = self.typecheck_expression(e)?;
+                let e_ty = match self.typecheck_expression(e){
+                    Ok(e_t)=>e_t,
+                    Err(err)=>{
+                        self.diagnostics.push(err.into());
+                        Type::Unknown
+                    }
+                };
+
                 let e_ty_unfold = if let Type::Tuple { elems } = &e_ty {
                     let es_unfold = Self::unfold_tuple_types(elems.clone());
                     if es_unfold.len() != 1 {
-                        return Err(TypeError::MismatchedTypes {
+                        self.diagnostics.push(TypeError::MismatchedTypes {
                             msg: format!(
                                 "Initializer has wrong Tuple type. Length does not works. Found {}",
                                 Type::Tuple {
@@ -599,18 +617,18 @@ impl<'a> Typechecker {
                             ),
                             expected: vd.var_type.clone(),
                             span: e.span.clone(),
-                        });
+                        }.into());
                     }
                     es_unfold[0].clone()
                 } else {
                     e_ty.clone()
                 };
                 if e_ty_unfold != vd.var_type {
-                    return Err(TypeError::MismatchedTypes {
+                    self.diagnostics.push(TypeError::MismatchedTypes {
                         msg: format!("Initializer has wrong type. Found {}", e_ty.clone()),
                         expected: vd.var_type.clone(),
                         span: e.span.clone(),
-                    });
+                    }.into());
                 }
                 Ok(StatementType::Unit)
             }
@@ -638,15 +656,28 @@ impl<'a> Typechecker {
             });
         }
 
-        let lhs_t: Vec<Type> = lhs
-            .iter()
-            .map(|s| self.typecheck_lval(s))
-            .collect::<Result<_, _>>()?;
+        let mut lhs_t: Vec<Type> = Vec::new();
+        for s in lhs{
+            match self.typecheck_lval(s){
+                Ok(lhs)=>lhs_t.push(lhs),
+                Err(e)=>{
+                    self.diagnostics.push(e.into());
+                    lhs_t.push(Type::Unknown);
+                }
+            }
+        }
 
-        let rhs_t: Vec<Type> = rhs
-            .iter()
-            .map(|e| self.typecheck_expression(e))
-            .collect::<Result<_, _>>()?;
+        let mut rhs_t: Vec<Type> = Vec::new();
+        for r in rhs{
+            match self.typecheck_expression(r) {
+                Ok(right)=>rhs_t.push(right),
+                Err(e)=>{
+                    self.diagnostics.push(e.into());
+                    rhs_t.push(Type::Unknown);
+                },
+            }
+        }
+
         let rhs_t_unfolded = Self::unfold_tuple_types(rhs_t);
         if lhs_t.len() != rhs_t_unfolded.len() {
             return Err(TypeError::Generic {
@@ -710,12 +741,14 @@ impl<'a> Typechecker {
         }
 
         // Only Int indices allowed!
-        let dims_e: Vec<Type> = vd
-            .dims
-            .iter()
-            .flatten()
-            .map(|e| self.typecheck_expression(e))
-            .collect::<Result<_, _>>()?;
+        let mut dims_e: Vec<Type> = Vec::new();
+        for dim in vd.dims.iter().flatten(){
+            match self.typecheck_expression(dim) {
+                Ok(d)=>dims_e.push(d),
+                Err(e)=>self.diagnostics.push(e.into()),
+            }
+        }
+
         if !dims_e.iter().all(|e_t| *e_t == Type::Int) {
             return Err(TypeError::Generic {
                 msg: format!("Non-Int value used as Index into Array!, Array {}", vd.name),
@@ -732,24 +765,27 @@ impl<'a> Typechecker {
                 });
             }
             Some(e) => {
-                let e_t = self.typecheck_expression(e)?;
-                match e_t {
-                    Type::Array { elem_type } if *elem_type == Type::Unknown => (),
-                    t if t == vd.var_type => (),
-                    // Happens when array is returned by function call
-                    Type::Tuple { elems } if elems[0] == vd.var_type => (),
-                    t => {
-                        return Err(TypeError::MismatchedTypes {
-                            msg: format!("Initializer has wrong type for the array. Found {}", t),
-                            expected: vd.var_type.clone(),
-                            span: e.span.clone(),
-                        });
-                    }
+                match self.typecheck_expression(e){
+                    Ok(e_t)=>{
+                         match e_t {
+                        Type::Array { elem_type } if *elem_type == Type::Unknown => (),
+                        t if t == vd.var_type => (),
+                        // Happens when array is returned by function call
+                        Type::Tuple { elems } if elems[0] == vd.var_type => (),
+                        t => {
+                            return Err(TypeError::MismatchedTypes {
+                                msg: format!("Initializer has wrong type for the array. Found {}", t),
+                                expected: vd.var_type.clone(),
+                                span: e.span.clone(),
+                            });
+                            }
+                        }
+                    },
+                    Err(er) => self.diagnostics.push(er.into()),
                 }
             }
             None => (),
         }
-
         Ok(())
     }
 
@@ -781,10 +817,13 @@ impl<'a> Typechecker {
             ExpressionKind::Int(_) => Type::Int,
             ExpressionKind::Bool(_) => Type::Bool,
             ExpressionKind::ArrayLit(es) => {
-                let es_t: Vec<Type> = es
-                    .iter()
-                    .map(|e| self.typecheck_expression(e))
-                    .collect::<Result<_, _>>()?;
+                let mut es_t: Vec<Type> =  Vec::new();
+                for ex in es{
+                    match self.typecheck_expression(ex){
+                    Ok(expr)=>es_t.push(expr),
+                    Err(e)=>self.diagnostics.push(e.into()),
+                    }
+                }
                 
                 match es_t.as_slice() {
                     [] => Type::Array {
@@ -833,8 +872,20 @@ impl<'a> Typechecker {
                 self.typecheck_fun_call(name, args, &expr.span)?
             }
             ExpressionKind::Subscript(e1, e2) => {
-                let arr_t = self.typecheck_expression(e1)?;
-                let idx_t = self.typecheck_expression(e2)?;
+                let arr_t = match self.typecheck_expression(e1){
+                    Ok(ar_t)=>ar_t,
+                    Err(e)=>{
+                        self.diagnostics.push(e.into());
+                        Type::Unknown
+                    }
+                };
+                let idx_t = match self.typecheck_expression(e2){
+                    Ok(id_t)=>id_t,
+                    Err(e)=>{
+                        self.diagnostics.push(e.into());
+                        Type::Unknown
+                    }
+                };
                 match (&arr_t, &idx_t) {
                     (Type::Array { elem_type }, Type::Int) => *elem_type.clone(),
                     (_, Type::Int) => {
@@ -877,7 +928,6 @@ impl<'a> Typechecker {
                 }
             }
             ExpressionKind::Error => {
-                // TODO: changes this
                 return Err(TypeError::Generic {
                     msg: "Expression in Dot has to be Record Type!".to_string(),
                     span: expr.span.clone(),
@@ -919,10 +969,16 @@ impl<'a> Typechecker {
         args: &[Expression],
         span: &logos::Span,
     ) -> Result<Type, TypeError> {
-        let args_t: Vec<Type> = args
-            .iter()
-            .map(|arg| self.typecheck_expression(arg))
-            .collect::<Result<_, _>>()?;
+        let mut args_t: Vec<Type> = Vec::new();
+        for arg in args{
+            match self.typecheck_expression(arg) {
+                Ok(a)=> args_t.push(a),
+                Err(e)=> {
+                    self.diagnostics.push(e.into());
+                    args_t.push(Type::Unknown);
+                },
+            }
+        }
         let (param_t, ret_t) = match self.symtab.get(name) {
             Entry {
                 t:

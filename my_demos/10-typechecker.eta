@@ -1,5 +1,7 @@
 main() : int {
-    x:int = false;
-
-    return x;
+    if (true) {
+        return false;
+    }
+    a:int = "hello";
+    return false;
 }

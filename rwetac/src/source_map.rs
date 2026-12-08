@@ -13,7 +13,7 @@
 /// Precomputes line start offsets at construction time and uses binary search
 /// for lookups, so repeated queries are efficient.
 pub struct SourceMap {
-    _source: String,
+    source: String,
     line_starts: Vec<usize>,
 }
 
@@ -24,7 +24,7 @@ impl SourceMap {
         line_starts.extend(source.match_indices('\n').map(|(i, _)| i + 1));
 
         SourceMap {
-            _source: source,
+            source: source,
             line_starts,
         }
     }
@@ -50,4 +50,16 @@ impl SourceMap {
     pub fn get_span_location(&self, span: &logos::Span) -> (usize, usize) {
         self.get_line_column(span.start)
     }
+
+    pub fn get_line(&self, line_num: usize) -> &str{
+        let start = self.line_starts[line_num-1];
+
+        let end = self.line_starts
+        .get(line_num)
+        .copied()
+        .unwrap_or(self.source.len());
+
+        self.source[start..end].trim_end_matches('\n').trim_end_matches('\r')
+    }
+
 }
