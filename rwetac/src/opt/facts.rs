@@ -9,7 +9,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::Path;
-
+use crate::opt::available_expr::AvailableExpressionsAnalysis;
 use crate::opt::cfg::Cfg;
 use crate::opt::liveness::LivenessAnalysis;
 use crate::opt::reaching::ReachingAnalysis;
@@ -65,6 +65,12 @@ pub fn run(cfg: &Cfg, request: FactsRequest) -> FactDump {
             let live_ana = LivenessAnalysis::new(cfg);
             let results = solve(cfg, live_ana.clone());
             collect(cfg, &live_ana, &results, "live variables", request.all)
+        }
+        FactsKind::AvailableExpressions => {
+            // let available_expr = AvailableExpressionsAnalysis::new(cfg);
+            let available_expr = AvailableExpressionsAnalysis::new();
+            let results = solve(cfg, available_expr.clone());
+            collect(cfg, &available_expr, &results, "live variables", request.all)
         }
     }
 }
