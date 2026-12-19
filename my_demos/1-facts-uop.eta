@@ -1,0 +1,18 @@
+// run with cargo run -q --bin rwetac -- --facts available-expressions my_demos/1-facts-uop.eta
+main() : int {
+    a : int = 1
+    b : int = 2
+
+    x : int = -a        // GEN -a
+    y : int = -b        // GEN -b
+    z : int = 0
+
+    if (true) {
+        b = 20;         // KILLS -b
+    } else {
+        z = -a;         // -a is available here
+    }
+
+    w : int = -b;       // -b is not available (killed on line 11)
+    return -a;          // -a is still available here (survived both branches)
+}

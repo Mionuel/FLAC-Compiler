@@ -1,0 +1,23 @@
+// run with cargo run -q --bin rwetac -- --facts available-expressions my_demos/2-facts-bops.eta
+main() : int {
+    a : int = 1
+    b : int = 2
+    c : int = 3
+    flag : bool = true
+
+    x : int = a + b     // GEN a + b
+    y : int = a * c     // GEN a * c
+    p : bool = !flag    // GEN !flag
+    z : int = 0
+
+    if (!flag) {        // !flag is available here
+        c = 1;          // KILLS a * c
+    } else {
+        z = a + b;      // a + b is available and can be optimized (neither a nor b changed before this line)
+        flag = false;   // KILLS !flag
+    }
+
+    w : int = a * c;    // a * c is not available - killed on line 14
+    q : bool = !flag    // !flag is not available - killed on line 17
+    return b + a;       // a + b is still available here (can be optimized)
+}

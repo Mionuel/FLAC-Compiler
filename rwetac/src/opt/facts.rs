@@ -67,8 +67,7 @@ pub fn run(cfg: &Cfg, request: FactsRequest) -> FactDump {
             collect(cfg, &live_ana, &results, "live variables", request.all)
         }
         FactsKind::AvailableExpressions => {
-            // let available_expr = AvailableExpressionsAnalysis::new(cfg);
-            let available_expr = AvailableExpressionsAnalysis::new();
+            let available_expr = AvailableExpressionsAnalysis::new(cfg);
             let results = solve(cfg, available_expr.clone());
             collect(cfg, &available_expr, &results, "live variables", request.all)
         }

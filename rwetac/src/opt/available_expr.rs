@@ -4,6 +4,8 @@ use std::cmp::{Ordering, PartialOrd};
 use crate::opt::cfg::Cfg;
 use crate::opt::solver::{Analysis, Direction};
 use std::collections::{HashMap, HashSet};
+use std::fmt::{Debug, Formatter};
+use crate::opt::liveness;
 use crate::opt::solver::Direction::Forwards;
 use crate::wtac::wtac_ast::{self as W, BinaryOp, Instruction, Value};
 
@@ -14,37 +16,119 @@ use crate::wtac::wtac_ast::{self as W, BinaryOp, Instruction, Value};
 
 // TODO: maybe add globals
 #[derive(Debug, Clone)]
-pub struct AvailableExpressionsAnalysis;
+pub struct AvailableExpressionsAnalysis {
+    globals : HashSet<String>,
+}
 
 impl AvailableExpressionsAnalysis {
-    pub fn new() -> Self {
-        Self
+    pub fn new(cfg : &Cfg) -> Self {
+        Self {
+            globals: cfg.globals.keys().cloned().collect()
+        }
     }
 }
 
 /// enum that models expressions so that the facts can operate on expressions directly
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Eq, Hash, PartialEq)]
 pub enum Expression {
     Binary {
-        op: W::BinaryOp,
-        // TODO: on creation sort src1 and src2 so expressions like a + b and b + a are recognized as the same
-        src1: W::Value,
-        src2: W::Value,
+        op: BinaryOp,
+        // DONE: on creation src1 and src2 are normalized so expressions like a + b and b + a are recognized as the same
+        src1: Value,
+        src2: Value,
         t: W::WType, // type allows to discriminate between bools and co. (I32) and ints (I64). check src/wtac/wtac_ast
     },
     Unary {
         op: W::UnaryOp,
-        src: W::Value,
+        src: Value,
         t: W::WType,
     },
 }
 
+impl Debug for Expression {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match &self {
+            Expression::Binary { op, src1, src2, t: _ } => {
+                write!(f, "Bop( {:?} {:?} {:?} )", src1, op, src2)
+            }
+            Expression::Unary { op, src, t: _ } => {
+                write!(f, "Uop( {:?} {:?} )", op, src)
+            }
+        }
+    }
+}
+
+// normalize srcs by sorting them
+// this makes it so a + b is the same as b + a, cuz when expressions are created they get normalized
+// to a standard format, where src1 < src2
+fn normalize_srcs(src1: Value, src2: Value, op: &BinaryOp) -> (Value, Value) {
+    let commutative =  matches!(
+        op,
+        BinaryOp::Add | BinaryOp::Eq | BinaryOp::And | BinaryOp::Mult | BinaryOp::Neq | BinaryOp::Or);
+
+    // if the operation is commutative then normalize and can be sorted, then normalize
+    if commutative && src1 > src2  {
+        (src2, src1)
+    } else {
+        (src1, src2) // else don't touch it
+    }
+}
+
+impl Expression {
+    pub fn from_instr(instr: &Instruction) -> Option<Self> {
+        // we are only interested in unary and binary instructions,
+        // since they are the only ones that can contain expressions
+        // others are not needed because in WTAC, for example, even if we have something like fun(a+b),
+        // +b will become a new binary instruction
+        match instr {
+            Instruction::Unary { op, src, dst: _, t } => {
+                let e = Expression::Unary { op: op.clone(), src: src.clone(), t: t.clone()};
+                Some(e)
+            }
+            Instruction::Binary { op, src1, src2, dst: _, t } => {
+                let (src1, src2) = normalize_srcs(src1.clone(), src2.clone(), op);
+
+                let e = Expression::Binary {
+                    op: op.clone(),
+                    src1,
+                    src2,
+                    t: t.clone()
+                };
+                Some(e)
+            }
+            _ => None
+        }
+    }
+
+    // returns true if the expression uses var_name in one of its operands
+    pub fn uses_var(&self, var_name: &String) -> bool {
+        let is_same_var = |v: &Value| if let Value::Var(n) = v { n == var_name } else { false };
+
+        match &self {
+            Expression::Binary { src1, src2, .. } => is_same_var(src1) || is_same_var(src2),
+            Expression::Unary { src, .. } => is_same_var(src)
+        }
+    }
+
+    // returns true if one of the operands of an expression is a global
+    pub fn in_globals(&self, globals: &HashSet<String>) -> bool {
+        let is_global = |v: &Value| {
+            if let Value::Var(n) = v { globals.contains(n) } else { false }
+        };
+
+        match &self {
+            Expression::Binary { src1, src2, .. } => is_global(src1) || is_global(src2),
+            Expression::Unary { src, .. } => is_global(src)
+        }
+    }
+}
+
 /// The code in places is very similar to copies.rs, since both implement a forward must analysis
 impl Analysis for AvailableExpressionsAnalysis {
-    // TODO: maybe change to (Expression, String) for reasons
     type Fact = HashSet<Expression>;
 
     // same as copies.rs
+    // implements an intersection because this is a forward analysis
     fn combine(&self, facts: &[&Self::Fact]) -> Self::Fact {
         let mut all_set = HashSet::new();
 
@@ -60,7 +144,25 @@ impl Analysis for AvailableExpressionsAnalysis {
     }
 
     fn flow(&self, in_fact: &Self::Fact, lab_instr: (usize, &Instruction)) -> Self::Fact {
-        todo!()
+        let mut out_fact = in_fact.clone();
+
+        // GEN: on any bop or uop instruction
+        if let Some(e) = Expression::from_instr(lab_instr.1) {
+            out_fact.insert(e);
+        }
+
+        // KILL: if one of the operands changes
+        if let Some(def) = liveness::def_of_instr(lab_instr.1) {
+            out_fact.retain(|e| !e.uses_var(&def))
+        }
+
+        // KILL: on a function call if one of our operands is a global
+        // since we cannot examine functions directly we just kill any expressions that use globals
+        if let Instruction::FCall { .. } = lab_instr.1 {
+            out_fact.retain(|e| !e.in_globals(&self.globals))
+        }
+
+        out_fact
     }
 
     fn direction() -> Direction {
@@ -92,44 +194,13 @@ impl Analysis for AvailableExpressionsAnalysis {
     }
 }
 
-// normalize srcs by sorting them
-// this makes it so a + b is the same as b + a, cuz when expressions are created they get normalized
-// to a standard format, where src1 > src2
-fn normalize_srcs(src1: Value, src2: Value, op: &BinaryOp) -> (Value, Value) {
-    let commutative =  matches!(
-        op,
-        BinaryOp::Add | BinaryOp::Eq | BinaryOp::And | BinaryOp::Mult | BinaryOp::Neq | BinaryOp::Or);
-
-    // if the operation is not commutative then normalize
-    if commutative && src1 > src2  {
-        (src2, src1)
-    } else {
-        (src1, src2) // else don't touch it
-    }
-}
-
 fn all_exprs(cfg: &Cfg) -> HashSet<Expression> {
     let mut all_exprs = HashSet::new();
 
     for block in cfg.blocks.values() {
         for (_, instr) in &block.lab_instructions {
-            match instr {
-                Instruction::Unary { op, src, dst: _, t } => {
-                    let e = Expression::Unary { op: op.clone(), src: src.clone(), t: t.clone()};
-                    all_exprs.insert(e);
-                }
-                Instruction::Binary { op, src1, src2, dst: _, t } => {
-                    let (src1, src2) = normalize_srcs(src1.clone(), src2.clone(), op);
-
-                    let e = Expression::Binary {
-                        op: op.clone(),
-                        src1,
-                        src2,
-                        t: t.clone()
-                    };
-                    all_exprs.insert(e);
-                }
-                _ => {}
+            if let Some(e) = Expression::from_instr(instr) {
+                all_exprs.insert(e);
             }
         }
     }
