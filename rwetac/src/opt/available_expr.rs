@@ -14,7 +14,6 @@ use crate::wtac::wtac_ast::{self as W, BinaryOp, Instruction, Value};
 // - cargo run -q --bin rwetac -- --facts reaching demos/9.2-dataflow/01_gen_kill.eta (add dump to dump everything into a dir instead of stdout)
 // - cargo run --bin rwetac -- --wtac demos/9.2-dataflow/01_gen_kill.eta (unoptimized WTAC)
 
-// TODO: maybe add globals
 #[derive(Debug, Clone)]
 pub struct AvailableExpressionsAnalysis {
     globals : HashSet<String>,
@@ -36,22 +35,20 @@ pub enum Expression {
         // DONE: on creation src1 and src2 are normalized so expressions like a + b and b + a are recognized as the same
         src1: Value,
         src2: Value,
-        t: W::WType, // type allows to discriminate between bools and co. (I32) and ints (I64). check src/wtac/wtac_ast
     },
     Unary {
         op: W::UnaryOp,
         src: Value,
-        t: W::WType,
     },
 }
 
 impl Debug for Expression {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match &self {
-            Expression::Binary { op, src1, src2, t: _ } => {
+            Expression::Binary { op, src1, src2} => {
                 write!(f, "Bop( {:?} {:?} {:?} )", src1, op, src2)
             }
-            Expression::Unary { op, src, t: _ } => {
+            Expression::Unary { op, src} => {
                 write!(f, "Uop( {:?} {:?} )", op, src)
             }
         }
@@ -66,7 +63,7 @@ fn normalize_srcs(src1: Value, src2: Value, op: &BinaryOp) -> (Value, Value) {
         op,
         BinaryOp::Add | BinaryOp::Eq | BinaryOp::And | BinaryOp::Mult | BinaryOp::Neq | BinaryOp::Or);
 
-    // if the operation is commutative then normalize and can be sorted, then normalize
+    // if the operation is commutative and can be sorted, then normalize
     if commutative && src1 > src2  {
         (src2, src1)
     } else {
@@ -79,10 +76,10 @@ impl Expression {
         // we are only interested in unary and binary instructions,
         // since they are the only ones that can contain expressions
         // others are not needed because in WTAC, for example, even if we have something like fun(a+b),
-        // +b will become a new binary instruction
+        // a + b will become a new binary instruction
         match instr {
             Instruction::Unary { op, src, dst: _, t } => {
-                let e = Expression::Unary { op: op.clone(), src: src.clone(), t: t.clone()};
+                let e = Expression::Unary { op: op.clone(), src: src.clone()};
                 Some(e)
             }
             Instruction::Binary { op, src1, src2, dst: _, t } => {
@@ -92,7 +89,6 @@ impl Expression {
                     op: op.clone(),
                     src1,
                     src2,
-                    t: t.clone()
                 };
                 Some(e)
             }
