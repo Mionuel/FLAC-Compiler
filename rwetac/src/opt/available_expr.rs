@@ -121,7 +121,11 @@ impl Expression {
 
 /// The code in places is very similar to copies.rs, since both implement a forward must analysis
 impl Analysis for AvailableExpressionsAnalysis {
-    type Fact = HashSet<Expression>;
+    // String here identifies the holder of the expression
+    // Example: t.0 = a.1 + b.2
+    // results in (Bop(a.1 Add b.2), t.0), where t.0 is the holder
+    // needed for the CSE
+    type Fact = HashSet<(Expression, String)>;
 
     // same as copies.rs
     // implements an intersection because this is a forward analysis
@@ -142,20 +146,25 @@ impl Analysis for AvailableExpressionsAnalysis {
     fn flow(&self, in_fact: &Self::Fact, lab_instr: (usize, &Instruction)) -> Self::Fact {
         let mut out_fact = in_fact.clone();
 
-        // GEN: on any bop or uop instruction
-        if let Some(e) = Expression::from_instr(lab_instr.1) {
-            out_fact.insert(e);
-        }
-
-        // KILL: if one of the operands changes
+        // KILL: if one of the operands or the holder (for CSE) change
         if let Some(def) = liveness::def_of_instr(lab_instr.1) {
-            out_fact.retain(|e| !e.uses_var(&def))
+            out_fact.retain(|(e, holder)| !e.uses_var(&def) && holder != &def)
         }
 
-        // KILL: on a function call if one of our operands is a global
+        // KILL: on a function call if one of the operands or the holder (for CSE) is a global
         // since we cannot examine functions directly we just kill any expressions that use globals
         if let Instruction::FCall { .. } = lab_instr.1 {
-            out_fact.retain(|e| !e.in_globals(&self.globals))
+            out_fact.retain(|(e, holder)| !e.in_globals(&self.globals) && !self.globals.contains(holder))
+        }
+
+        // GEN: on any bop or uop instruction along with its holder (for CSE)
+        // moved here because first KILL also checks holder != &def, GEN and KILL would cancel each other out
+        if let (Some(e), Some(holder)) = (Expression::from_instr(lab_instr.1), liveness::def_of_instr(lab_instr.1)) {
+            // since gen was moved here, self updates like x = x + 1 should not be added
+            // this guard prevents exactly that
+            if !e.uses_var(&holder) {
+                out_fact.insert((e, holder));
+            }
         }
 
         out_fact
@@ -190,13 +199,13 @@ impl Analysis for AvailableExpressionsAnalysis {
     }
 }
 
-fn all_exprs(cfg: &Cfg) -> HashSet<Expression> {
+fn all_exprs(cfg: &Cfg) -> HashSet<(Expression, String)> {
     let mut all_exprs = HashSet::new();
 
     for block in cfg.blocks.values() {
         for (_, instr) in &block.lab_instructions {
-            if let Some(e) = Expression::from_instr(instr) {
-                all_exprs.insert(e);
+            if let (Some(e), Some(holder)) = (Expression::from_instr(instr), liveness::def_of_instr(instr)) {
+                all_exprs.insert((e, holder));
             }
         }
     }
