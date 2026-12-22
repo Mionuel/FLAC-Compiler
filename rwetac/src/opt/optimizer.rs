@@ -8,6 +8,8 @@ use std::collections::HashSet;
 
 use tracing::{debug, info, warn};
 
+use crate::opt::available_expr::AvailableExpressionsAnalysis;
+use crate::opt::cse;
 use crate::opt::copies::AvailableCopiesAnalysis;
 use crate::opt::cfg::{self, Cfg};
 use crate::opt::dominators::{self};
@@ -18,6 +20,7 @@ use crate::opt::solver::Solver;
 use crate::opt::{copies, facts, liveness, memory, reaching, reconstruct_cfg};
 use crate::setting::{FactsRequest, Pass, Pipeline, PipelineItem};
 use crate::wtac::wtac_ast::{self as W, Program, TopLevel};
+
 
 // Main entry Point
 
@@ -195,6 +198,13 @@ fn run_pass(cfg: &mut Cfg, pass: Pass) -> bool {
             solver.solve();
             let res = solver.into_results();
             memory::store_to_load_forwarding(cfg, &res)
+        }
+        Pass::Cse => {
+            let avail_expr_ana = AvailableExpressionsAnalysis::new(cfg);
+            let mut solver_available = Solver::new(cfg, avail_expr_ana);
+            solver_available.solve();
+            let res_copies = solver_available.into_results();
+            cse::common_subexpression_elimination(cfg, &res_copies)
         }
     }
 }

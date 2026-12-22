@@ -1,0 +1,13 @@
+// run with cargo run -q --bin rwetac -- --passes cse --wtac my_demos/4-cse.eta
+
+main() : int {
+    a : int = 1
+    b : int = 2
+    
+    t0 : int = a + b
+    t1 : int = a - b
+    t2 : int = a + b // replace a+b with t0 making it: t2 = t0
+    t3 : int = a - b // replace a-b with t1 making it: t3 = t1
+
+    return t1
+}
