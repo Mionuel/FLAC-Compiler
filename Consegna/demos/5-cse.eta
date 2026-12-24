@@ -1,0 +1,13 @@
+// run with cargo run -q --bin rwetac -- --passes cse --dump my_demos/5-cse.eta
+
+main() : int {
+    a: int = 1
+    b: int = 2
+
+    t0 : int = a + b
+    t1 : int = a + b // We use t0 as a is has same value
+    a = 10 //we change the value of a
+    t2 : int = a + b // t2 compute again a+b because a is not the same as before
+
+    return t2
+}
