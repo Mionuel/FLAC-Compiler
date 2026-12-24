@@ -1,13 +1,13 @@
 //! Available Expressions analysis as a forward, must dataflow analysis over the CFG
 
-use std::cmp::{Ordering, PartialOrd};
 use crate::opt::cfg::Cfg;
-use crate::opt::solver::{Analysis, Direction};
-use std::collections::{HashMap, HashSet};
-use std::fmt::{Debug, Formatter};
 use crate::opt::liveness;
 use crate::opt::solver::Direction::Forwards;
+use crate::opt::solver::{Analysis, Direction};
 use crate::wtac::wtac_ast::{self as W, BinaryOp, Instruction, Value};
+use std::cmp::{Ordering, PartialOrd};
+use std::collections::{HashMap, HashSet};
+use std::fmt::{Debug, Formatter};
 
 // Useful commands:
 // checkout the 9.2-dataflow demo and cargo run -q --bin rwetac -- --help
@@ -16,13 +16,13 @@ use crate::wtac::wtac_ast::{self as W, BinaryOp, Instruction, Value};
 
 #[derive(Debug, Clone)]
 pub struct AvailableExpressionsAnalysis {
-    globals : HashSet<String>,
+    globals: HashSet<String>,
 }
 
 impl AvailableExpressionsAnalysis {
-    pub fn new(cfg : &Cfg) -> Self {
+    pub fn new(cfg: &Cfg) -> Self {
         Self {
-            globals: cfg.globals.keys().cloned().collect()
+            globals: cfg.globals.keys().cloned().collect(),
         }
     }
 }
@@ -45,10 +45,10 @@ pub enum Expression {
 impl Debug for Expression {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match &self {
-            Expression::Binary { op, src1, src2} => {
+            Expression::Binary { op, src1, src2 } => {
                 write!(f, "Bop( {:?} {:?} {:?} )", src1, op, src2)
             }
-            Expression::Unary { op, src} => {
+            Expression::Unary { op, src } => {
                 write!(f, "Uop( {:?} {:?} )", op, src)
             }
         }
@@ -59,12 +59,18 @@ impl Debug for Expression {
 // this makes it so a + b is the same as b + a, cuz when expressions are created they get normalized
 // to a standard format, where src1 < src2
 fn normalize_srcs(src1: Value, src2: Value, op: &BinaryOp) -> (Value, Value) {
-    let commutative =  matches!(
+    let commutative = matches!(
         op,
-        BinaryOp::Add | BinaryOp::Eq | BinaryOp::And | BinaryOp::Mult | BinaryOp::Neq | BinaryOp::Or);
+        BinaryOp::Add
+            | BinaryOp::Eq
+            | BinaryOp::And
+            | BinaryOp::Mult
+            | BinaryOp::Neq
+            | BinaryOp::Or
+    );
 
     // if the operation is commutative and can be sorted, then normalize
-    if commutative && src1 > src2  {
+    if commutative && src1 > src2 {
         (src2, src1)
     } else {
         (src1, src2) // else don't touch it
@@ -79,10 +85,19 @@ impl Expression {
         // a + b will become a new binary instruction
         match instr {
             Instruction::Unary { op, src, dst: _, t } => {
-                let e = Expression::Unary { op: op.clone(), src: src.clone()};
+                let e = Expression::Unary {
+                    op: op.clone(),
+                    src: src.clone(),
+                };
                 Some(e)
             }
-            Instruction::Binary { op, src1, src2, dst: _, t } => {
+            Instruction::Binary {
+                op,
+                src1,
+                src2,
+                dst: _,
+                t,
+            } => {
                 let (src1, src2) = normalize_srcs(src1.clone(), src2.clone(), op);
 
                 let e = Expression::Binary {
@@ -92,29 +107,39 @@ impl Expression {
                 };
                 Some(e)
             }
-            _ => None
+            _ => None,
         }
     }
 
     // returns true if the expression uses var_name in one of its operands
     pub fn uses_var(&self, var_name: &String) -> bool {
-        let is_same_var = |v: &Value| if let Value::Var(n) = v { n == var_name } else { false };
+        let is_same_var = |v: &Value| {
+            if let Value::Var(n) = v {
+                n == var_name
+            } else {
+                false
+            }
+        };
 
         match &self {
             Expression::Binary { src1, src2, .. } => is_same_var(src1) || is_same_var(src2),
-            Expression::Unary { src, .. } => is_same_var(src)
+            Expression::Unary { src, .. } => is_same_var(src),
         }
     }
 
     // returns true if one of the operands of an expression is a global
     pub fn in_globals(&self, globals: &HashSet<String>) -> bool {
         let is_global = |v: &Value| {
-            if let Value::Var(n) = v { globals.contains(n) } else { false }
+            if let Value::Var(n) = v {
+                globals.contains(n)
+            } else {
+                false
+            }
         };
 
         match &self {
             Expression::Binary { src1, src2, .. } => is_global(src1) || is_global(src2),
-            Expression::Unary { src, .. } => is_global(src)
+            Expression::Unary { src, .. } => is_global(src),
         }
     }
 }
@@ -154,12 +179,17 @@ impl Analysis for AvailableExpressionsAnalysis {
         // KILL: on a function call if one of the operands or the holder (for CSE) is a global
         // since we cannot examine functions directly we just kill any expressions that use globals
         if let Instruction::FCall { .. } = lab_instr.1 {
-            out_fact.retain(|(e, holder)| !e.in_globals(&self.globals) && !self.globals.contains(holder))
+            out_fact.retain(|(e, holder)| {
+                !e.in_globals(&self.globals) && !self.globals.contains(holder)
+            })
         }
 
         // GEN: on any bop or uop instruction along with its holder (for CSE)
         // moved here because first KILL also checks holder != &def, GEN and KILL would cancel each other out
-        if let (Some(e), Some(holder)) = (Expression::from_instr(lab_instr.1), liveness::def_of_instr(lab_instr.1)) {
+        if let (Some(e), Some(holder)) = (
+            Expression::from_instr(lab_instr.1),
+            liveness::def_of_instr(lab_instr.1),
+        ) {
             // since gen was moved here, self updates like x = x + 1 should not be added
             // this guard prevents exactly that
             if !e.uses_var(&holder) {
@@ -191,7 +221,11 @@ impl Analysis for AvailableExpressionsAnalysis {
         // - loop nodes (yes predecessors)
         for block_id in cfg.blocks.keys() {
             in_facts.insert(*block_id, self.initial_fact());
-            let out = if *block_id == cfg.get_entry() { HashSet::new() } else { all_exprs.clone() };
+            let out = if *block_id == cfg.get_entry() {
+                HashSet::new()
+            } else {
+                all_exprs.clone()
+            };
             out_facts.insert(*block_id, out);
         }
 
@@ -204,7 +238,9 @@ fn all_exprs(cfg: &Cfg) -> HashSet<(Expression, String)> {
 
     for block in cfg.blocks.values() {
         for (_, instr) in &block.lab_instructions {
-            if let (Some(e), Some(holder)) = (Expression::from_instr(instr), liveness::def_of_instr(instr)) {
+            if let (Some(e), Some(holder)) =
+                (Expression::from_instr(instr), liveness::def_of_instr(instr))
+            {
                 all_exprs.insert((e, holder));
             }
         }

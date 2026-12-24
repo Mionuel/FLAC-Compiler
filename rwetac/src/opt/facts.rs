@@ -5,16 +5,16 @@
 //! reads the dump, so it works the same for every analysis, whatever its fact
 //! type is.
 
-use std::fmt;
-use std::fs;
-use std::io;
-use std::path::Path;
 use crate::opt::available_expr::AvailableExpressionsAnalysis;
 use crate::opt::cfg::Cfg;
 use crate::opt::liveness::LivenessAnalysis;
 use crate::opt::reaching::ReachingAnalysis;
 use crate::opt::solver::{Analysis, AnalysisResults, Direction, Solver};
 use crate::setting::{FactsKind, FactsRequest};
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::Path;
 
 /// The facts of one analysis for one function.
 #[derive(Debug)]
@@ -59,7 +59,13 @@ pub fn run(cfg: &Cfg, request: FactsRequest) -> FactDump {
         FactsKind::Reaching => {
             let reach_ana = ReachingAnalysis::new(cfg);
             let results = solve(cfg, reach_ana.clone());
-            collect(cfg, &reach_ana, &results, "reaching definitions", request.all)
+            collect(
+                cfg,
+                &reach_ana,
+                &results,
+                "reaching definitions",
+                request.all,
+            )
         }
         FactsKind::Liveness => {
             let live_ana = LivenessAnalysis::new(cfg);
@@ -69,7 +75,13 @@ pub fn run(cfg: &Cfg, request: FactsRequest) -> FactDump {
         FactsKind::AvailableExpressions => {
             let available_expr = AvailableExpressionsAnalysis::new(cfg);
             let results = solve(cfg, available_expr.clone());
-            collect(cfg, &available_expr, &results, "live variables", request.all)
+            collect(
+                cfg,
+                &available_expr,
+                &results,
+                "live variables",
+                request.all,
+            )
         }
     }
 }

@@ -181,7 +181,7 @@ pub enum FactsKind {
     /// Live variables: backward, merge with ∪.
     Liveness,
     /// Available expressions: forward, merge with ∩.
-    AvailableExpressions
+    AvailableExpressions,
 }
 
 impl FactsKind {
@@ -190,7 +190,7 @@ impl FactsKind {
         match self {
             FactsKind::Reaching => "reaching",
             FactsKind::Liveness => "liveness",
-            FactsKind::AvailableExpressions => "available-expressions"
+            FactsKind::AvailableExpressions => "available-expressions",
         }
     }
 }

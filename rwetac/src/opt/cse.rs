@@ -15,19 +15,17 @@ pub fn common_subexpression_elimination(
     res: &AnalysisResults<AvailableExpressionsAnalysis>,
 ) -> bool {
     let mut changed = false;
-    let mut replacements:Vec<(Instruction, Instruction)> = Vec::new();
+    let mut replacements: Vec<(Instruction, Instruction)> = Vec::new();
 
     for (block_id, block) in cfg.blocks.iter_mut() {
         for (i, instr) in block.lab_instructions.iter_mut() {
-
             let expression = match Expression::from_instr(instr) {
                 Some(ex) => ex,
                 None => continue,
             };
 
             let (dst, t) = match instr {
-                Instruction::Binary { dst, t, .. }
-                | Instruction::Unary { dst, t, .. } => {
+                Instruction::Binary { dst, t, .. } | Instruction::Unary { dst, t, .. } => {
                     (dst.clone(), t.clone())
                 }
                 _ => continue,
@@ -40,16 +38,13 @@ pub fn common_subexpression_elimination(
 
             let facts = res.instr_in(*block_id, *i);
 
-
             let holder = facts
                 .iter()
                 .filter(|(e, _)| e == &expression)
                 .map(|(_, holder)| holder)
                 .min();
 
-
             if let Some(holder) = holder {
-
                 if holder == &dst_name {
                     continue;
                 }
@@ -77,8 +72,8 @@ pub fn common_subexpression_elimination(
     changed
 }
 
-fn all_elimination(res: Vec<(Instruction, Instruction)>){
-    for repl in res{
+fn all_elimination(res: Vec<(Instruction, Instruction)>) {
+    for repl in res {
         print!("  Before: {}", repl.0);
         println!("  After:  {}", repl.1);
 

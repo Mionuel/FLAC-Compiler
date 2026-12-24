@@ -1,4 +1,4 @@
-// run with cargo run -q --bin rwetac -- --passes cse --wtac my_demos/4-cse.eta
+// run with cargo run -q --bin rwetac -- --passes cse --dump my_demos/4-cse.eta
 
 main() : int {
     a : int = 1
